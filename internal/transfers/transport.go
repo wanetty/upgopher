@@ -619,7 +619,7 @@ func Sensitive(path, method string) bool {
 		return true
 	case "/api/v1/screenshots":
 		return method == http.MethodPost
-	case "/api/v1/breadcrumbs", "/api/v1/tree", "/clipboard", "/clipboard/tabs", "/clipboard/stream", "/mkdir", "/custom-path", "/showhiddenfiles", "/favicon.ico", "/static/logopher.webp":
+	case "/connect", "/api/v1/breadcrumbs", "/api/v1/tree", "/clipboard", "/clipboard/tabs", "/clipboard/stream", "/mkdir", "/custom-path", "/showhiddenfiles", "/favicon.ico", "/static/logopher.webp":
 		return false
 	}
 	if strings.HasPrefix(path, prefix) {

@@ -39,6 +39,7 @@ type screenshotStore struct {
 
 // ClipboardEntry holds the content and metadata for a single clipboard tab.
 type ClipboardEntry struct {
+	Previous  []string
 	Content   string
 	UpdatedAt time.Time
 	TokenHash string // SHA-256 hex of the token; empty = no protection
@@ -156,6 +157,8 @@ func checkTabToken(entry *ClipboardEntry, r *http.Request) bool {
 
 // ClipboardHandler manages shared clipboard HTTP endpoints.
 type ClipboardHandler struct {
+	History  bool
+	TTL      time.Duration
 	Quiet    bool
 	store    *clipboardStore
 	broker   *clipboardBroker
@@ -295,7 +298,7 @@ func (ch *ClipboardHandler) UploadScreenshot() http.HandlerFunc {
 		ch.imgStore.images = append(ch.imgStore.images, entry)
 		ch.imgStore.mu.Unlock()
 
-		ch.broker.Broadcast("screenshots-global")
+		ch.broker.Broadcast("@screenshots")
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -398,7 +401,7 @@ func (ch *ClipboardHandler) DeleteScreenshot() http.HandlerFunc {
 			return
 		}
 
-		ch.broker.Broadcast("screenshots-global")
+		ch.broker.Broadcast("@screenshots")
 		w.WriteHeader(http.StatusOK)
 	}
 }
@@ -434,12 +437,17 @@ func (ch *ClipboardHandler) Handle() http.HandlerFunc {
 }
 
 func (ch *ClipboardHandler) handleGet(w http.ResponseWriter, r *http.Request, tabName string) {
+	ch.Expire(time.Now())
 	// Copy the fields we need while holding the lock to avoid data races.
 	ch.store.mu.RLock()
 	entry, ok := ch.store.tabs[tabName]
 	var content, hash string
+	history := []string{}
 	if ok {
 		content = entry.Content
+		if ch.History && r.URL.Query().Has("history") {
+			history = append(history, entry.Previous...)
+		}
 		hash = entry.TokenHash
 	}
 	ch.store.mu.RUnlock()
@@ -456,6 +464,12 @@ func (ch *ClipboardHandler) handleGet(w http.ResponseWriter, r *http.Request, ta
 		return
 	}
 
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Query().Has("history") {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(history)
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Write([]byte(content))
 	if !ch.Quiet {
@@ -490,6 +504,7 @@ func (ch *ClipboardHandler) handlePost(w http.ResponseWriter, r *http.Request, t
 	wantsToken := r.Header.Get("X-Tab-Token-Create") == "1"
 	customToken := r.Header.Get("X-Tab-Token-Value") // optional: user-defined password
 
+	ch.Expire(time.Now())
 	ch.store.mu.Lock()
 	existing, exists := ch.store.tabs[tabName]
 
@@ -552,6 +567,12 @@ func (ch *ClipboardHandler) handlePost(w http.ResponseWriter, r *http.Request, t
 		w.Header().Set("WWW-Authenticate", `TabToken realm="Tab "`+tabName+`"`)
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
+	}
+	if ch.History && existing.Content != "" && existing.Content != string(body) {
+		existing.Previous = append([]string{existing.Content}, existing.Previous...)
+		if len(existing.Previous) > 10 {
+			existing.Previous = existing.Previous[:10]
+		}
 	}
 	existing.Content = string(body)
 	existing.UpdatedAt = time.Now()
@@ -681,7 +702,6 @@ func (ch *ClipboardHandler) ServeScreenshotDirect() http.HandlerFunc {
 	}
 }
 
-
 // ClipboardStream handles GET /clipboard/stream?tab=<name> for Server-Sent Events.
 // Each connected client receives a "change" event whenever the tab content is updated.
 func (ch *ClipboardHandler) ClipboardStream() http.HandlerFunc {
@@ -701,19 +721,21 @@ func (ch *ClipboardHandler) ClipboardStream() http.HandlerFunc {
 			tabName = "default"
 		}
 
-		// Verify the tab exists.
-		ch.store.mu.RLock()
-		entry, ok := ch.store.tabs[tabName]
 		var tokenHash string
-		if ok {
-			tokenHash = entry.TokenHash
+		if r.URL.Query().Get("images") == "1" {
+			tabName = "@screenshots"
+		} else {
+			ch.store.mu.RLock()
+			entry, ok := ch.store.tabs[tabName]
+			if ok {
+				tokenHash = entry.TokenHash
+			}
+			ch.store.mu.RUnlock()
+			if !ok {
+				http.Error(w, "Tab not found", http.StatusNotFound)
+				return
+			}
 		}
-		ch.store.mu.RUnlock()
-		if !ok {
-			http.Error(w, "Tab not found", http.StatusNotFound)
-			return
-		}
-
 		// Check token on protected tabs.
 		// EventSource cannot set custom request headers, so for SSE connections
 		// the token is also accepted via the "X-Tab-Token" query parameter.
@@ -839,4 +861,20 @@ func clipboardExtractIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return ip
+}
+
+// Expire preserves tab names and protection while removing text.
+func (ch *ClipboardHandler) Expire(now time.Time) {
+	if ch.TTL <= 0 {
+		return
+	}
+	ch.store.mu.Lock()
+	defer ch.store.mu.Unlock()
+	for name, e := range ch.store.tabs {
+		if (e.Content != "" || len(e.Previous) > 0) && now.Sub(e.UpdatedAt) >= ch.TTL {
+			e.Content = ""
+			e.Previous = nil
+			ch.broker.Broadcast(name)
+		}
+	}
 }

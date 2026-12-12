@@ -5,12 +5,21 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/wanetty/upgopher/internal/handlers"
 	"github.com/wanetty/upgopher/internal/security"
 	"github.com/wanetty/upgopher/internal/statics"
 	"github.com/wanetty/upgopher/internal/transfers"
 )
+
+type Options struct {
+	Encrypted, Drop, History bool
+	Single, Conflict         string
+	Once                     func()
+	TTL                      time.Duration
+	URLs                     []string
+}
 
 // SetupRoutes initializes all HTTP routes with optional authentication
 func SetupRoutes(
@@ -27,37 +36,50 @@ func SetupRoutes(
 	customPathsMutex *sync.RWMutex,
 	faviconFS *embed.FS,
 	logoFS *embed.FS,
-	encrypted ...bool,
+	opts Options,
 ) (func(), error) {
 	mux := http.NewServeMux()
 	registerRoute := func(pattern string, h http.Handler) { mux.Handle(pattern, h) }
 	fileHandlers := handlers.NewFileHandlers(dir, quiet, disableHiddenFiles, readOnly, maxUploadSize, showHiddenFiles, customPaths, customPathsMutex)
-	fileHandlers.EncryptTransfers = len(encrypted) > 0 && encrypted[0]
+	fileHandlers.EncryptTransfers = opts.Encrypted
+	fileHandlers.Conflict = opts.Conflict
 	clipboardHandler := handlers.NewClipboardHandler(quiet, maxTabs)
 	customPathHandler := handlers.NewCustomPathHandler(dir, quiet, customPaths, customPathsMutex)
 	uiHandlers := handlers.NewUIHandlers(quiet, disableHiddenFiles, readOnly, showHiddenFiles, faviconFS, logoFS)
 
-	registerRoute("/", fileHandlers.List())
-	registerRoute("/download/", http.StripPrefix("/download/", fileHandlers.Download()))
-	registerRoute("/delete/", http.StripPrefix("/delete/", fileHandlers.Delete()))
-	registerRoute("/raw/", http.StripPrefix("/raw/", fileHandlers.Raw()))
-	registerRoute("/zip", fileHandlers.Zip())
-	registerRoute("/zip-selected", fileHandlers.ZipSelected())
-	registerRoute("/file-content", fileHandlers.FileContent())
-	registerRoute("/search-file", fileHandlers.Search())
-	registerRoute("/api/v1/breadcrumbs", fileHandlers.Breadcrumbs())
-	registerRoute("/api/v1/tree", fileHandlers.Tree())
-	registerRoute("/clipboard/tabs", clipboardHandler.ListTabs())
-	registerRoute("/clipboard/stream", clipboardHandler.ClipboardStream())
-	registerRoute("/api/v1/screenshots/image", clipboardHandler.ScreenshotImage())
-	registerRoute("/api/v1/screenshots", clipboardHandler.Screenshots())
-	registerRoute("/screenshot/", http.StripPrefix("/screenshot/", clipboardHandler.ServeScreenshotDirect()))
-	registerRoute("/clipboard", clipboardHandler.Handle())
-	registerRoute("/mkdir", fileHandlers.Mkdir())
-	registerRoute("/custom-path", customPathHandler.Handle())
-	registerRoute("/showhiddenfiles", uiHandlers.ToggleHiddenFiles())
-	registerRoute("/favicon.ico", uiHandlers.Favicon())
-	registerRoute("/static/logopher.webp", uiHandlers.Logo())
+	registerRoute("/connect", connection(opts.URLs))
+	links := handlers.NewLinks()
+	if opts.Single != "" {
+		registerRoute("/", handlers.Single(opts.Single, opts.Once))
+	} else if opts.Drop {
+		registerRoute("/", fileHandlers.Drop())
+	} else {
+		registerRoute("/api/v1/manage", fileHandlers.Manage(links))
+		registerRoute("/share/", links)
+		clipboardHandler.History = opts.History
+		clipboardHandler.TTL = opts.TTL
+		registerRoute("/", fileHandlers.List())
+		registerRoute("/download/", http.StripPrefix("/download/", fileHandlers.Download()))
+		registerRoute("/delete/", http.StripPrefix("/delete/", fileHandlers.Delete()))
+		registerRoute("/raw/", http.StripPrefix("/raw/", fileHandlers.Raw()))
+		registerRoute("/zip", fileHandlers.Zip())
+		registerRoute("/zip-selected", fileHandlers.ZipSelected())
+		registerRoute("/file-content", fileHandlers.FileContent())
+		registerRoute("/search-file", fileHandlers.Search())
+		registerRoute("/api/v1/breadcrumbs", fileHandlers.Breadcrumbs())
+		registerRoute("/api/v1/tree", fileHandlers.Tree())
+		registerRoute("/clipboard/tabs", clipboardHandler.ListTabs())
+		registerRoute("/clipboard/stream", clipboardHandler.ClipboardStream())
+		registerRoute("/api/v1/screenshots/image", clipboardHandler.ScreenshotImage())
+		registerRoute("/api/v1/screenshots", clipboardHandler.Screenshots())
+		registerRoute("/screenshot/", http.StripPrefix("/screenshot/", clipboardHandler.ServeScreenshotDirect()))
+		registerRoute("/clipboard", clipboardHandler.Handle())
+		registerRoute("/mkdir", fileHandlers.Mkdir())
+		registerRoute("/custom-path", customPathHandler.Handle())
+		registerRoute("/showhiddenfiles", uiHandlers.ToggleHiddenFiles())
+		registerRoute("/favicon.ico", uiHandlers.Favicon())
+		registerRoute("/static/logopher.webp", uiHandlers.Logo())
+	}
 	cleanup := func() {}
 	var root http.Handler = mux
 	if fileHandlers.EncryptTransfers {
@@ -72,7 +94,22 @@ func SetupRoutes(
 		cleanup = manager.Close
 	}
 	registerRouteOnDefault("/", root, user, pass)
-	return cleanup, nil
+	done := make(chan struct{})
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case now := <-tick.C:
+				links.Purge(now)
+				clipboardHandler.Expire(now)
+			}
+		}
+	}()
+	var once sync.Once
+	return func() { once.Do(func() { close(done); cleanup() }) }, nil
 }
 
 // registerRouteOnDefault wraps handler with authentication if credentials are provided

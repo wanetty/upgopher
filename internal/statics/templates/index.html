@@ -4,7 +4,7 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>File Manager</title>
-        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
+
         <style>
             {{ .CSS }}
             
@@ -40,6 +40,16 @@
                 <!-- Hidden input exposing the current encoded path to JavaScript -->
                 <input type="hidden" id="current-path-value" value="{{ .CurrentPath }}">
 
+                <div class="item-tools">
+                    <a href="/connect" target="_blank" rel="noopener">Connect device</a>
+                    <button onclick="manage('info')">Properties</button>
+                    <button onclick="manage('hash')">SHA-256</button>
+                    <button onclick="manage('share')">Temporary link</button>
+                    {{ if not .ReadOnlyMode }}
+                    <button onclick="manage('move')">Move / Rename</button>
+                    <button onclick="manage('copy')">Copy</button>
+                    {{ end }}
+                </div>
                 <!-- Breadcrumb Navigation -->
                 <nav id="breadcrumb-bar" aria-label="Directory path"></nav>
 
@@ -116,6 +126,12 @@
                     </button>
                 </div>
 
+                <ul id="transfer-list" aria-live="polite"></ul>
+                <dialog id="conflict-dialog"><form method="dialog">
+                    <h3>File already exists</h3><strong></strong>
+                    <p><label><input type="checkbox"> Apply to remaining conflicts</label></p>
+                    <button value="skip">Skip</button><button value="rename">Keep both</button><button value="overwrite">Replace</button>
+                </form></dialog>
                 <!-- Progress Bar Container -->
                 <div id="upload-progress-container" class="progress-container" style="display: none;">
                     <div class="progress-info">
@@ -186,6 +202,8 @@
                         <textarea id="shared-clipboard-textarea" placeholder="Paste your text here to share it..."></textarea>
 
                         <div class="clipboard-meta">
+                            <button type="button" onclick="showHistory()">History</button>
+                            <dialog id="history-dialog"><form method="dialog"><button>Close</button></form><h3>Previous text</h3><div></div></dialog>
                             <span id="clipboard-char-count">chars: 0</span>
                             <span id="clipboard-updated">updated: --</span>
                             <span id="autosave-status" class="autosave-status autosave-idle"></span>

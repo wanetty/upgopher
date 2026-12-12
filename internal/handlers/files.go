@@ -28,6 +28,8 @@ var validFolderName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 // FileHandlers manages file-related HTTP handlers
 type FileHandlers struct {
+	Conflict           string
+	writeMu            sync.Mutex
 	EncryptTransfers   bool
 	Dir                string
 	Quiet              bool
@@ -353,15 +355,11 @@ func (fh *FileHandlers) Zip() http.HandlerFunc {
 			}
 		}
 
-		zipFilename, err := fh.zipFiles(currentPath)
-		if err != nil {
-			http.Error(w, "Unable to create zip file", http.StatusInternalServerError)
-			return
-		}
-		defer os.Remove(zipFilename)
 		w.Header().Set("Content-Disposition", "attachment; filename=files.zip")
 		w.Header().Set("Content-Type", "application/zip")
-		http.ServeFile(w, r, zipFilename)
+		decoded, _ := base64.StdEncoding.DecodeString(currentPath)
+		root := filepath.Join(fh.Dir, string(decoded))
+		fh.streamZip(w, root, []string{root})
 	}
 }
 
@@ -719,15 +717,9 @@ func (fh *FileHandlers) ZipSelected() http.HandlerFunc {
 			return
 		}
 
-		zipFilename, err := fh.zipSpecificFiles(fullPaths)
-		if err != nil {
-			http.Error(w, "Unable to create zip file", http.StatusInternalServerError)
-			return
-		}
-		defer os.Remove(zipFilename)
 		w.Header().Set("Content-Disposition", "attachment; filename=selected-files.zip")
 		w.Header().Set("Content-Type", "application/zip")
-		http.ServeFile(w, r, zipFilename)
+		fh.streamZip(w, fh.Dir, fullPaths)
 	}
 }
 
@@ -763,6 +755,15 @@ func (fh *FileHandlers) handlePostRequest(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	policy := fh.Conflict
+	if policy == "" {
+		policy = r.URL.Query().Get("conflict")
+	}
+	if policy != "" && policy != "ask" && policy != "rename" && policy != "skip" && policy != "overwrite" {
+		http.Error(w, "Invalid policy", 400)
+		return
+	}
+	skipped := 0
 	if fh.MaxUploadSize > 0 {
 		r.Body = http.MaxBytesReader(w, r.Body, fh.MaxUploadSize)
 	}
@@ -803,7 +804,7 @@ func (fh *FileHandlers) handlePostRequest(w http.ResponseWriter, r *http.Request
 			dirPath := strings.TrimRight(filepath.Clean(rawDirName), "/")
 			if dirPath != "" && !strings.HasPrefix(dirPath, "..") {
 				targetDir := filepath.Join(dir, dirPath)
-				if safe, err := security.IsSafePath(fh.Dir, targetDir); err == nil && safe {
+				if safeTarget(fh.Dir, targetDir) {
 					if err := os.MkdirAll(targetDir, 0755); err != nil {
 						part.Close()
 						if !fh.Quiet {
@@ -855,8 +856,7 @@ func (fh *FileHandlers) handlePostRequest(w http.ResponseWriter, r *http.Request
 			targetDir = filepath.Join(dir, subDir)
 
 			// Validate the target directory path
-			safe, err := security.IsSafePath(fh.Dir, targetDir)
-			if err != nil || !safe {
+			if !safeTarget(fh.Dir, targetDir) {
 				part.Close()
 				if !fh.Quiet {
 					log.Printf("[%s] Unsafe path rejected: %s\n", time.Now().Format("2006-01-02 15:04:05"), targetDir)
@@ -876,8 +876,7 @@ func (fh *FileHandlers) handlePostRequest(w http.ResponseWriter, r *http.Request
 		}
 
 		targetPath := filepath.Join(targetDir, filename)
-		isSafe, err := security.IsSafePath(fh.Dir, targetPath)
-		if err != nil || !isSafe {
+		if !safeTarget(fh.Dir, targetPath) {
 			part.Close()
 			http.Error(w, "Bad path", http.StatusForbidden)
 			return
@@ -919,16 +918,27 @@ func (fh *FileHandlers) handlePostRequest(w http.ResponseWriter, r *http.Request
 			return
 		}
 
-		if err := os.Rename(tempName, targetPath); err != nil {
+		saved, err := fh.publish(tempName, targetPath, policy)
+		if err != nil {
+			if os.IsExist(err) {
+				os.Remove(tempName)
+				http.Error(w, "File already exists", 409)
+				return
+			}
 			os.Remove(tempName)
 			http.Error(w, "Failed to finalize upload", http.StatusInternalServerError)
 			return
 		}
 
+		if !saved {
+			skipped++
+			os.Remove(tempName)
+			continue
+		}
 		uploadedCount++
 	}
 
-	if uploadedCount == 0 && createdDirCount == 0 {
+	if skipped == 0 && uploadedCount == 0 && createdDirCount == 0 {
 		http.Error(w, "Missing file", http.StatusBadRequest)
 		return
 	}
@@ -939,8 +949,8 @@ func (fh *FileHandlers) handlePostRequest(w http.ResponseWriter, r *http.Request
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"status": "ok",
-			"files":  uploadedCount,
-			"dirs":   createdDirCount,
+			"files":  uploadedCount, "skipped": skipped,
+			"dirs": createdDirCount,
 		})
 		return
 	}
@@ -954,7 +964,13 @@ func (fh *FileHandlers) handlePostRequest(w http.ResponseWriter, r *http.Request
 
 // createTable creates HTML table for file listing
 func (fh *FileHandlers) createTable(files []fs.DirEntry, dir string, currentPath string) (string, error) {
-	table := ""
+	var table strings.Builder
+	fh.CustomPathsMutex.RLock()
+	customPathsCopy := make(map[string]string, len(*fh.CustomPaths))
+	for k, v := range *fh.CustomPaths {
+		customPathsCopy[k] = v
+	}
+	fh.CustomPathsMutex.RUnlock()
 	for _, file := range files {
 		if file.Name()[0] == '.' && (!*fh.ShowHiddenFiles || fh.DisableHiddenFiles) {
 			continue
@@ -962,217 +978,123 @@ func (fh *FileHandlers) createTable(files []fs.DirEntry, dir string, currentPath
 
 		fileName := file.Name()
 		filePath := filepath.Join(dir, fileName)
-		fileInfo, err := os.Stat(filePath)
+		if ok, _ := security.IsSafePath(fh.Dir, filePath); !ok {
+			continue
+		}
+		fileInfo, err := file.Info()
 		if err != nil {
 			return "", err
 		}
 		if file.IsDir() {
-			table += templates.CreateFolderRow(file, currentPath, fileInfo, fh.ReadOnly)
+			table.WriteString(templates.CreateFolderRow(file, currentPath, fileInfo, fh.ReadOnly))
 		} else {
-			fh.CustomPathsMutex.RLock()
-			customPathsCopy := make(map[string]string)
-			for k, v := range *fh.CustomPaths {
-				customPathsCopy[k] = v
-			}
-			fh.CustomPathsMutex.RUnlock()
-			table += templates.CreateFileRow(file, currentPath, fileInfo, customPathsCopy, fh.ReadOnly, utils.FormatFileSize)
+			table.WriteString(templates.CreateFileRow(file, currentPath, fileInfo, customPathsCopy, fh.ReadOnly, utils.FormatFileSize))
 		}
 	}
-	return table, nil
+	return table.String(), nil
 }
 
-// zipFiles creates a zip file of the specified directory
-func (fh *FileHandlers) zipFiles(currentPath string) (string, error) {
-	decodedPath, _ := base64.StdEncoding.DecodeString(currentPath)
-	fullPath := filepath.Join(fh.Dir, string(decodedPath))
-
-	tempFile, err := os.CreateTemp(os.TempDir(), "prefix-*.zip")
-	if err != nil {
-		return "", err
+// publish serializes name selection with other uploads and moves.
+func (fh *FileHandlers) publish(tmp, dst, policy string) (bool, error) {
+	fh.writeMu.Lock()
+	defer fh.writeMu.Unlock()
+	ext := filepath.Ext(dst)
+	stem := strings.TrimSuffix(dst, ext)
+	for i := 1; ; i++ {
+		if !safeTarget(fh.Dir, dst) {
+			return false, fs.ErrInvalid
+		}
+		if policy == "" || policy == "overwrite" {
+			return true, os.Rename(tmp, dst)
+		}
+		if _, err := os.Lstat(dst); os.IsNotExist(err) {
+			return true, os.Rename(tmp, dst)
+		} else if err != nil {
+			return false, err
+		}
+		switch policy {
+		case "skip":
+			return false, nil
+		case "rename":
+			dst = fmt.Sprintf("%s (%d)%s", stem, i, ext)
+		default:
+			return false, fs.ErrExist
+		}
 	}
-	filename := tempFile.Name()
+}
 
-	defer func() {
-		tempFile.Close()
-	}()
-
-	zipWriter := zip.NewWriter(tempFile)
-	defer zipWriter.Close()
-
-	err = filepath.Walk(fullPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			if os.IsPermission(err) {
-				return nil
-			}
-			return err
+func (fh *FileHandlers) streamZip(w http.ResponseWriter, root string, paths []string) {
+	zw := zip.NewWriter(w)
+	seen := map[string]bool{}
+	for _, p := range paths {
+		if !safeTarget(fh.Dir, p) {
+			http.Error(w, "Invalid path", 403)
+			return
 		}
-
-		if fh.DisableHiddenFiles && strings.HasPrefix(info.Name(), ".") {
-			return nil
-		}
-
-		header, err := zip.FileInfoHeader(info)
-		if err != nil {
-			return err
-		}
-
-		relPath, err := filepath.Rel(fullPath, path)
-		if err != nil {
-			return err
-		}
-		header.Name = relPath
-
-		if info.IsDir() {
-			header.Name += "/"
-		} else {
-			header.Method = zip.Deflate
-		}
-
-		writer, err := zipWriter.CreateHeader(header)
-		if err != nil {
-			return err
-		}
-
-		if !info.IsDir() {
-			file, err := os.Open(path)
+		err := filepath.WalkDir(p, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
-			defer file.Close()
-			_, err = io.Copy(writer, file)
+			if path == root && d.IsDir() {
+				return nil
+			}
+			if fh.DisableHiddenFiles && strings.HasPrefix(d.Name(), ".") {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if d.Type()&os.ModeSymlink != 0 {
+				return nil
+			}
+			if ok, _ := security.IsSafePath(fh.Dir, path); !ok {
+				return fs.ErrInvalid
+			}
+			rel, err := filepath.Rel(root, path)
 			if err != nil {
 				return err
 			}
-		}
-
-		return nil
-	})
-
-	return filename, err
-}
-
-// zipSpecificFiles creates a zip archive containing specifically selected files
-func (fh *FileHandlers) zipSpecificFiles(fullPaths []string) (string, error) {
-	tempFile, err := os.CreateTemp(os.TempDir(), "selected-*.zip")
-	if err != nil {
-		return "", err
-	}
-	filename := tempFile.Name()
-	defer tempFile.Close()
-
-	zipWriter := zip.NewWriter(tempFile)
-	defer zipWriter.Close()
-	addedEntries := make(map[string]struct{})
-
-	for _, fullPath := range fullPaths {
-		info, err := os.Stat(fullPath)
-		if err != nil {
-			continue
-		}
-
-		if info.IsDir() {
-			err = filepath.Walk(fullPath, func(path string, walkInfo os.FileInfo, walkErr error) error {
-				if walkErr != nil {
-					if os.IsPermission(walkErr) {
-						return nil
-					}
-					return walkErr
-				}
-
-				if fh.DisableHiddenFiles && strings.HasPrefix(walkInfo.Name(), ".") {
-					if walkInfo.IsDir() {
-						return filepath.SkipDir
-					}
-					return nil
-				}
-
-				relPath, err := filepath.Rel(fh.Dir, path)
-				if err != nil {
-					return err
-				}
-				relPath = filepath.ToSlash(relPath)
-
-				header, err := zip.FileInfoHeader(walkInfo)
-				if err != nil {
-					return err
-				}
-
-				if walkInfo.IsDir() {
-					header.Name = relPath + "/"
-				} else {
-					header.Name = relPath
-					header.Method = zip.Deflate
-				}
-
-				if _, exists := addedEntries[header.Name]; exists {
-					return nil
-				}
-
-				writer, err := zipWriter.CreateHeader(header)
-				if err != nil {
-					return err
-				}
-				addedEntries[header.Name] = struct{}{}
-
-				if walkInfo.IsDir() {
-					return nil
-				}
-
-				file, err := os.Open(path)
-				if err != nil {
-					return err
-				}
-				_, copyErr := io.Copy(writer, file)
-				file.Close()
-				if copyErr != nil {
-					return copyErr
-				}
-
+			if seen[rel] {
 				return nil
-			})
-			if err != nil {
-				return "", err
 			}
-			continue
-		}
-
-		if fh.DisableHiddenFiles && strings.HasPrefix(info.Name(), ".") {
-			continue
-		}
-
-		header, err := zip.FileInfoHeader(info)
+			seen[rel] = true
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if !info.IsDir() && !info.Mode().IsRegular() {
+				return nil
+			}
+			h, err := zip.FileInfoHeader(info)
+			if err != nil {
+				return err
+			}
+			h.Name = filepath.ToSlash(rel)
+			if d.IsDir() {
+				h.Name += "/"
+			} else {
+				h.Method = zip.Deflate
+			}
+			out, err := zw.CreateHeader(h)
+			if err != nil || d.IsDir() {
+				return err
+			}
+			f, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			_, err = io.Copy(out, f)
+			return err
+		})
 		if err != nil {
-			return "", err
-		}
-
-		relPath, err := filepath.Rel(fh.Dir, fullPath)
-		if err != nil {
-			header.Name = info.Name()
-		} else {
-			header.Name = filepath.ToSlash(relPath)
-		}
-		header.Method = zip.Deflate
-
-		if _, exists := addedEntries[header.Name]; exists {
-			continue
-		}
-
-		writer, err := zipWriter.CreateHeader(header)
-		if err != nil {
-			return "", err
-		}
-		addedEntries[header.Name] = struct{}{}
-
-		file, err := os.Open(fullPath)
-		if err != nil {
-			return "", err
-		}
-		_, copyErr := io.Copy(writer, file)
-		file.Close()
-		if copyErr != nil {
-			return "", copyErr
+			if len(seen) == 0 {
+				http.Error(w, "Archive unavailable", 500)
+			}
+			return
 		}
 	}
-
-	return filename, nil
+	if err := zw.Close(); err != nil && !fh.Quiet {
+		log.Print("Archive transfer interrupted")
+	}
 }

@@ -2259,3 +2259,18 @@ td a:hover {
         max-width: 100vw;
     }
 }
+
+.item-tools, #transfer-list li {display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin:.75rem 0}
+.item-tools button,.item-tools a,dialog button,#transfer-list button,.clipboard-meta button {background:var(--bg-secondary-btn);color:inherit;border:1px solid #8799aa66;border-radius:7px;padding:.5rem .7rem;cursor:pointer;font:inherit;font-size:.86rem;text-decoration:none}
+.item-tools a {background:#126980;color:white;margin-right:auto}
+.item-tools button:hover,dialog button:hover,#transfer-list button:hover {background:var(--bg-secondary-btn-hover)}
+#transfer-list {padding:0}
+#transfer-list span {flex:1;overflow-wrap:anywhere}
+dialog {background:var(--bg-card);color:inherit;border:1px solid #8799aa66;border-radius:14px;max-width:min(85vw,38rem);overflow-wrap:anywhere}
+dialog::backdrop {background:#10203088}
+dialog pre {white-space:pre-wrap;border-top:1px solid #8799aa66;padding:1rem}
+.fa {font-style:normal;display:inline-block}
+.fa-check:before{content:"✓"}.fa-clipboard:before,.fa-copy:before{content:"⧉"}.fa-cloud-upload:before{content:"↑"}.fa-download:before{content:"↓"}.fa-compress:before{content:"↙"}.fa-expand:before{content:"↗"}.fa-exclamation-triangle:before{content:"⚠"}.fa-eye:before{content:"◉"}.fa-file-o:before{content:"▤"}.fa-folder:before,.fa-folder-o:before,.fa-folder-open:before{content:"📁"}.fa-home:before{content:"⌂"}.fa-image:before,.fa-picture-o:before{content:"▧"}.fa-info-circle:before{content:"ⓘ"}.fa-link:before{content:"🔗"}.fa-lock:before{content:"🔒"}.fa-unlock:before{content:"🔓"}.fa-magic:before{content:"✦"}.fa-moon-o:before{content:"☾"}.fa-plus:before{content:"+"}.fa-refresh:before,.fa-spinner:before{content:"↻"}.fa-save:before{content:"💾"}.fa-search:before{content:"⚲"}.fa-sitemap:before{content:"☷"}.fa-sort-asc:before{content:"▴"}.fa-sort-desc:before{content:"▾"}.fa-sun-o:before{content:"☀"}.fa-times:before{content:"×"}.fa-trash:before{content:"🗑"}
+
+.tab-content > div {box-sizing:border-box}
+#files-tab > div:has(> .styled-table) {overflow-x:auto}

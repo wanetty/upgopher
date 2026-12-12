@@ -91,3 +91,11 @@ func TransferPage(w http.ResponseWriter, r *http.Request) {
 		Target template.JS
 	}{template.JS(string(js)), template.JS(target)})
 }
+
+// CryptoScript embeds the same transport in the standalone drop page.
+func CryptoScript(w http.ResponseWriter) {
+	js, _ := staticFiles.ReadFile("js/crypto.js")
+	w.Write([]byte("<script>window.upgopherEncrypted=true;"))
+	w.Write(js)
+	w.Write([]byte("</script>"))
+}

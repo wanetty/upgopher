@@ -550,7 +550,7 @@ function deleteScreenshot(id) {
 }
 
 function initScreenshotsRealtime() {
-    var sseSource = new EventSource('/clipboard/stream?tab=screenshots-global');
+    var sseSource = new EventSource('/clipboard/stream?images=1');
     sseSource.addEventListener('change', function () {
         loadScreenshots();
     });
@@ -694,73 +694,174 @@ function uploadFile(file) {
     uploadFiles([{ file: file, relativePath: file.name }], []);
 }
 
-// Batch upload: sends all files in a single multipart request.
-function uploadFiles(fileItems, emptyDirs) {
-    if (!emptyDirs) emptyDirs = [];
-    if ((!fileItems || fileItems.length === 0) && emptyDirs.length === 0) return;
-
-    // Calculate total size for progress tracking
-    uploadTotalSize = 0;
-    for (var i = 0; i < fileItems.length; i++) {
-        uploadTotalSize += fileItems[i].file.size;
-    }
-    uploadStartTime = Date.now();
-
-    var formData = new FormData();
-    for (var j = 0; j < fileItems.length; j++) {
-        var item = fileItems[j];
-        formData.append('file', item.file, item.relativePath);
-    }
-    for (var d = 0; d < emptyDirs.length; d++) {
-        formData.append('empty-dir', new Blob([]), emptyDirs[d]);
-    }
-
-    showUploadProgress();
-
-    if (window.upgopherEncrypted) { UpgopherCrypto.upload(formData, '/' + window.location.search); return; }
-
-    var xhr = new XMLHttpRequest();
-
-    xhr.upload.addEventListener('progress', function(e) {
-        if (e.lengthComputable) {
-            var percentage = (e.loaded / e.total) * 100;
-            updateUploadProgress(e.loaded, e.total, percentage);
+// One request per item allows independent cancellation and retry.
+const waiting = [];
+let running = false;
+function uploadFiles(files, dirs = []) {
+    const list = document.getElementById('transfer-list');
+    const batch = { policy: 'ask' };
+    for (const item of [...files, ...dirs.map(relativePath => ({relativePath}))]) {
+        const row = document.createElement('li');
+        const label = document.createElement('span');
+        label.textContent = item.relativePath;
+        const state = document.createElement('strong');
+        const action = document.createElement('button');
+        action.type = 'button';
+        row.append(label, state, action);
+        list.append(row);
+        const job = {item, batch, state, action};
+        function enqueue() {
+            job.controller = new AbortController();
+            state.textContent = 'Waiting';
+            action.textContent = 'Cancel';
+            action.onclick = () => {
+                job.controller.abort();
+                const i = waiting.indexOf(job);
+                if (i !== -1) {
+                    waiting.splice(i, 1);
+                    job.retry('Cancelled');
+                }
+            };
+            waiting.push(job);
+            runQueue();
         }
-    });
+        job.retry = message => {
+            state.textContent = message;
+            action.textContent = 'Retry';
+            action.onclick = enqueue;
+        };
+        enqueue();
+    }
+}
 
-    xhr.addEventListener('load', function() {
-        if (xhr.status === 200 || xhr.status === 201) {
-            updateUploadProgress(uploadTotalSize, uploadTotalSize, 100);
-            setTimeout(function() {
-                hideUploadProgress();
-                var fileInput = document.getElementById('file-upload');
-                if (fileInput) fileInput.value = '';
-                var folderInput = document.getElementById('folder-upload');
-                if (folderInput) folderInput.value = '';
-                var fileNameDisplay = document.getElementById('file-name');
-                if (fileNameDisplay) fileNameDisplay.textContent = '';
-                window.location.reload();
-            }, 1500);
-        } else {
-            hideUploadProgress();
-            alert('Error al subir: ' + xhr.statusText);
+function chooseConflict(name, batch) {
+    const dialog = document.getElementById('conflict-dialog');
+    dialog.querySelector('strong').textContent = name;
+    const all = dialog.querySelector('input');
+    all.checked = false;
+    dialog.returnValue = '';
+    return new Promise(resolve => {
+        dialog.onclose = () => {
+            const policy = dialog.returnValue || 'skip';
+            if (all.checked) batch.policy = policy;
+            resolve(policy);
+        };
+        dialog.showModal();
+    });
+}
+
+async function sendItem(job, policy) {
+    const {item, controller} = job;
+    const form = new FormData();
+    form.append(item.file ? 'file' : 'empty-dir', item.file || new Blob([]), item.relativePath);
+    const url = new URL(location.href);
+    url.pathname = '/';
+    url.searchParams.set('conflict', policy);
+    const progress = (bytes, total) => {
+        const pct = total ? Math.min(100, Math.round(100 * bytes / total)) : 0;
+        job.state.textContent = pct + '%';
+        updateUploadProgress(bytes, total, pct);
+    };
+    const headers = { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' };
+    if (window.upgopherEncrypted) {
+        const response = await UpgopherCrypto.fetch(url.href, {
+            method:'POST', headers, body:form, signal:controller.signal,
+            onProgress: bytes => progress(Math.min(bytes,uploadTotalSize),uploadTotalSize)
+        });
+        return {status:response.status, text:await response.text()};
+    }
+    return new Promise((resolve,reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST',url);
+        for (const [key,value] of Object.entries(headers)) xhr.setRequestHeader(key,value);
+        xhr.upload.onprogress = e => progress(e.loaded,e.total);
+        xhr.onload = () => resolve({status:xhr.status,text:xhr.responseText});
+        xhr.onabort = xhr.onerror = () => reject(Error('Transfer interrupted'));
+        controller.signal.addEventListener('abort', () => xhr.abort(), {once:true});
+        xhr.send(form);
+    });
+}
+
+async function runQueue() {
+    if (running) return;
+    running = true;
+    while (waiting.length) {
+        const job = waiting.shift();
+        uploadTotalSize = job.item.file?.size || 0;
+        uploadStartTime = Date.now();
+        showUploadProgress();
+        try {
+            let result = await sendItem(job,job.batch.policy);
+            if (result.status === 409) {
+                const policy = await chooseConflict(job.item.relativePath,job.batch);
+                if (policy === 'skip') {job.state.textContent = 'Skipped'; job.action.remove(); continue;}
+                result = await sendItem(job,policy);
+            }
+            if (result.status !== 201) throw Error(result.text.trim() || 'Upload failed');
+            job.state.textContent = JSON.parse(result.text).skipped ? 'Skipped' : 'Completed';
+            job.action.remove();
+        } catch (e) {
+            job.retry(job.controller.signal.aborted ? 'Cancelled' : e.message);
+        } finally { hideUploadProgress(); }
+    }
+    running = false;
+    document.getElementById('upload-form').reset();
+    document.getElementById('file-name').textContent = '';
+    try {
+        const page = await fetch(location.href);
+        const doc = new DOMParser().parseFromString(await page.text(),'text/html');
+        const body = doc.getElementById('fileTableBody');
+        if (body) { document.getElementById('fileTableBody').replaceWith(body); initCheckboxes(); }
+    } catch { showToast('Refresh to view changes','error'); }
+}
+
+async function manage(action) {
+    const selected = document.querySelectorAll('.file-select-checkbox:checked');
+    if (selected.length !== 1) return showToast('Select one item in this folder','error');
+    const path = selected[0].dataset.path;
+    const name = new TextDecoder().decode(Uint8Array.from(atob(path), c => c.charCodeAt(0))).replaceAll('\\','/');
+    const body = {action,path};
+    if (action === 'move' || action === 'copy') {
+        const dst = prompt('Destination path including name, relative to shared folder',name);
+        if (!dst || dst === name) return;
+        body.destination = btoa(Array.from(new TextEncoder().encode(dst),b=>String.fromCharCode(b)).join(''));
+    }
+    if (action === 'share') {
+        body.minutes = Number(prompt('Expires in minutes (1–10080)','30'));
+        if (!body.minutes) return;
+        body.limit = Number(prompt('Maximum downloads (1–10000)','1'));
+        if (!body.limit) return;
+    }
+    try {
+        const res = await fetch('/api/v1/manage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        if (!res.ok) throw Error(await res.text());
+        const data = await res.json();
+        if (data.url) prompt('Copy this temporary link',location.origin + data.url);
+        else if (data.sha256) prompt('SHA-256',data.sha256);
+        else if (action === 'info') alert([data.name,data.folder?'Folder':data.size+' bytes',new Date(data.modified).toLocaleString()].join('\n'));
+        else {setSelectedFiles(getSelectedFiles().filter(p=>p!==path));location.reload();}
+    } catch (e) {showToast(e.message,'error');}
+}
+
+async function showHistory() {
+    const tab = currentClipboardTab;
+    const token = clipboardTokenCache[tab];
+    try {
+        const res = await fetch('/clipboard?history=1&tab='+encodeURIComponent(tab),{headers:token?{'X-Tab-Token':token}:{}});
+        if (!res.ok) throw Error('Unlock this tab first');
+        const items = await res.json();
+        if (!items.length) return showToast('No previous text. Start with -clipboard-history to retain edits.');
+        const dialog = document.getElementById('history-dialog');
+        const list = dialog.querySelector('div');
+        list.replaceChildren();
+        for (const text of items) {
+            const entry = document.createElement('pre');
+            entry.textContent = text;
+            list.append(entry);
         }
-    });
-
-    xhr.addEventListener('error', function() {
-        hideUploadProgress();
-        alert('Error al subir');
-    });
-
-    xhr.addEventListener('abort', function() {
-        hideUploadProgress();
-        alert('Subida cancelada');
-    });
-
-    var uploadUrl = '/' + window.location.search;
-    xhr.open('POST', uploadUrl);
-    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-    xhr.send(formData);
+        dialog.onclose = () => list.replaceChildren();
+        dialog.showModal();
+    } catch (e) {showToast(e.message,'error');}
 }
 
 function copyToClipboard(pathBase64, fileName) {
@@ -1316,6 +1417,7 @@ function hideUploadProgress() {
     const uploadBtn = document.getElementById('upload-btn');
 
     setTimeout(() => {
+        if (running) return;
         progressContainer.style.display = 'none';
         uploadBtn.disabled = false;
         uploadBtn.value = 'Upload';
