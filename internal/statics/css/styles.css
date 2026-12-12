@@ -2274,3 +2274,26 @@ dialog pre {white-space:pre-wrap;border-top:1px solid #8799aa66;padding:1rem}
 
 .tab-content > div {box-sizing:border-box}
 #files-tab > div:has(> .styled-table) {overflow-x:auto}
+
+/* Keep names and actions readable on narrow screens. */
+@media (max-width: 800px) {
+    .styled-table { table-layout: auto; }
+    .styled-table td:nth-child(4) { min-width: 0; }
+    .styled-table td:nth-child(2) { max-width: 0; }
+    .styled-table :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6)) {
+        display: none;
+    }
+    .styled-table :is(th, td) {
+        padding: 10px 4px;
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+    .styled-table th:nth-child(4) { width: 18%; }
+    .styled-table th:nth-child(7) { width: 38%; }
+    .styled-table .action-buttons { flex-wrap: wrap; gap: 4px; }
+    .styled-table .action-btn { min-width: 28px; min-height: 28px; }
+}
+@media (max-width: 480px) {
+    .styled-table :is(th, td):nth-child(4) { display: none; }
+    .styled-table th:nth-child(7) { width: 42%; }
+}

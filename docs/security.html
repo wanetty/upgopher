@@ -77,7 +77,9 @@ cloudflared tunnel --url http://localhost:9090</code></pre>
 
         <h2 id="data">State and retention</h2>
         <p>Uploaded files remain in the shared directory. Clipboard text, clipboard images, clipboard tab metadata, and custom path aliases are process memory and disappear when Upgopher restarts. Clipboard content should therefore be treated as temporary, not durable or encrypted storage.</p>
-        <p>Temporary ZIP files are created in the operating system temporary directory while downloads are assembled and are removed after serving.</p>
+        <p>Temporary links expire on restart, after their time limit or when the download allowance runs out. They keep the same authentication as the server. Expiring a link does not remove a file or block other access to it. Use single-file mode when you only want to expose one file.</p>
+        <p>Optional clipboard history stores ten previous text entries per tab. The clipboard timer clears current and previous text after the last write. Screenshots, tab protection and copies on other devices are unaffected.</p>
+        <p>ZIP downloads stream directly. Encrypted transfers still require temporary disk space. Encrypted downloads count against a temporary link when staged, before the browser finishes saving the file.</p>
 
         <h2 id="report">Report a vulnerability</h2>
         <p>Contact <a href="https://twitter.com/gm_eduard">@gm_eduard</a> privately with the affected version, reproduction steps, impact, and any suggested remediation. Please do not open a public issue before coordinating disclosure.</p>

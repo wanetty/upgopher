@@ -22,23 +22,20 @@
   </picture>
 </p>
 
-## Important update · v1.21.0: encrypted file transfers
+## New in v1.22.0 · Scan, send and receive
 
-Upgopher can now encrypt file content **in your browser before it travels
-through ngrok, Cloudflare Tunnel, trycloudflare, or another HTTP/HTTPS proxy**.
-The destination decrypts uploads automatically; downloads are decrypted in the
-browser. Enable it with one flag, using the same browser interface and tunnel URL:
+Scan the terminal QR code to connect a phone. Share one file for one download,
+or collect uploads without showing anyone the contents of your folder.
 
 ```bash
-upgopher -dir ./shared -encrypt-transfers -user admin -pass 'choose-a-strong-password'
+upgopher report.pdf -once -expire 10m
+upgopher -drop -dir ./incoming -expire 30m
 ```
 
-Uploads, downloads, ZIP archives, text previews, search excerpts, and shared
-images all use the encrypted transport. It adds application-layer encryption
-alongside HTTPS, using AES-256-GCM and RSA-OAEP, with no extra dependencies.
+The browser now includes per-file retries, duplicate handling, temporary links,
+rename, move, copy and SHA-256 checks. All interface assets work offline.
 
-Read the [encrypted-transfer guide](https://wanetty.github.io/upgopher/security.html#transfers)
-and the [v1.21.0 release notes](https://github.com/wanetty/upgopher/releases/tag/v1.21.0).
+[What's new](.github/release-notes/v1.22.0.md) · [All 23 flags](#command-line-options) · [Encrypted transfers](https://wanetty.github.io/upgopher/security.html#transfers)
 
 ## Start sharing in three steps
 
@@ -49,12 +46,51 @@ go install github.com/wanetty/upgopher@latest
 # 2. Share a directory
 upgopher -dir ./shared
 
-# 3. Open http://localhost:9090 on this or another device
+# 3. Open http://localhost:9090 here, or scan the terminal QR on another device
 ```
 
 Upgopher binds to all interfaces by default. Use Basic Auth, a trusted local
 network, a VPN, or a properly configured reverse proxy before exposing it beyond
 your machine.
+
+## Quick sharing
+
+```bash
+upgopher -bind 127.0.0.1 -dir ./shared -on-conflict rename
+upgopher -clipboard-history -clipboard-ttl 15m
+```
+
+- **Connect device** displays locally generated QR codes. Use a reachable LAN
+  address on the same network. The first detected address may belong to a VPN.
+  Loopback URLs only work on the host. Use `-bind` with a specific IP to select
+  an interface or `-q` to suppress startup output.
+- A positional file exposes just that file and its download page. With `-once`,
+  the server closes after writing one full response. This cannot confirm a
+  browser saved the file. Use HTTPS for encrypted one-shot transfers.
+  `-encrypt-transfers` stages responses before browser delivery and cannot be
+  combined with `-once`. The independent `-expire` timer allows up to ten
+  seconds for active requests to finish.
+- **Drop mode** accepts uploads at the root and keeps both copies on conflict.
+  It cannot be combined with read-only or single-file mode. Use a dedicated
+  folder, set upload limits and monitor available space.
+- The manager queues uploads individually. Retry starts the affected file
+  from the beginning. On duplicate names, choose Skip, Keep both or Replace.
+  Set `-on-conflict skip|rename|overwrite` to enforce one policy. Legacy uploads
+  without a policy still replace files. Upload size limits apply per request.
+- Select one row to inspect properties, calculate SHA-256, copy, move or
+  rename. Enter the complete destination relative to the shared directory,
+  including the new name. The parent must exist and the destination must be
+  unused. Folder copies include their contents.
+- **Temporary link** accepts a lifetime of 1–10080 minutes and 1–10000 downloads.
+  Links retain the server's authentication, expire on restart and count
+  successful server writes (encrypted transfers count at staging). Expiration
+  only limits that URL. Anyone with file manager access can still browse the
+  original file. ZIP downloads stream directly to the response, with encrypted
+  responses still using the existing staging area.
+- **History** retains the last ten previous nonempty text values per tab in
+  memory when enabled. The optional TTL runs from the last text write and
+  clears current and previous text while preserving tab protection. It does
+  not expire screenshots or copies already received by clients.
 
 ## Install
 
@@ -62,7 +98,7 @@ your machine.
 | --- | --- |
 | Homebrew | `brew install --cask wanetty/tap/upgopher` |
 | Scoop | `scoop bucket add wanetty https://github.com/wanetty/scoop-bucket` then `scoop install upgopher` |
-| Docker | `docker run --rm -p 9090:9090 -v "$PWD:/data" wanetty/upgopher:1.21.0` |
+| Docker | `docker run --rm -p 9090:9090 -v "$PWD:/data" wanetty/upgopher:1.22.0` |
 | Go | `go install github.com/wanetty/upgopher@latest` |
 | Binary | Download the archive for your OS from [GitHub Releases](https://github.com/wanetty/upgopher/releases/latest) and verify it with `checksums.txt` |
 
@@ -139,7 +175,71 @@ upgopher -dir ./shared -encrypt-transfers -user admin -pass 'choose-a-strong-pas
 upgopher -dir ./shared -port 8080 -max-upload-size 1
 ```
 
-Read the full [configuration reference](https://wanetty.github.io/upgopher/configuration.html).
+## Command-line options
+
+```text
+upgopher [flags] [file]
+```
+
+Run `upgopher -h` or `upgopher -help` for the same groups. Existing flag names
+and defaults are unchanged. A positional file replaces directory sharing and
+cannot be combined with `-dir` or `-drop`. Durations accept values such as
+`10s`, `30m` and `1h30m`.
+
+### Sharing modes
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `-dir` | `./uploads` | Share this directory |
+| `-readonly` | `off` | Allow browsing and downloads without file changes |
+| `-drop` | `off` | Accept uploads only and keep both copies on conflicts |
+| `-disable-hidden-files` | `off` | Hide dotfiles and disable the visibility toggle |
+| `-once` | `off` | Stop after one complete single-file download (incompatible with `-encrypt-transfers`) |
+| `-expire` | `0` | Stop accepting connections after this duration (0 disables expiry) |
+
+### Network and logging
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `-bind` | `0.0.0.0` | Listen on this IP address |
+| `-port` | `9090` | Listen on this port (443 with `-ssl` unless explicitly set) |
+| `-q` | `off` | Suppress routine logs and the terminal QR code |
+
+### Authentication and encryption
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `-user` | `unset` | Basic Auth username (requires `-pass`) |
+| `-pass` | `unset` | Basic Auth password (requires `-user`) |
+| `-ssl` | `off` | Enable HTTPS with a self-signed certificate unless both `-cert` and `-key` are set |
+| `-cert` | `unset` | Path to the HTTPS certificate |
+| `-key` | `unset` | Path to the HTTPS private key |
+| `-encrypt-transfers` | `off` | Encrypt file content in the browser (HTTPS or localhost, passive observers only) |
+
+### Uploads
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `-max-upload-size` | `0` | Limit each upload request in GiB (0 means unlimited) |
+| `-on-conflict` | `unset` | Choose rename, skip or overwrite (unset lets the browser ask and legacy clients overwrite) |
+
+### Shared clipboard
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `-max-tabs` | `10` | Maximum number of clipboard tabs |
+| `-clipboard-history` | `off` | Keep the ten most recent previous text entries per tab |
+| `-clipboard-ttl` | `0` | Clear text and history after this duration since the last write (0 disables expiry) |
+
+### HTTP timeouts
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `-read-header-timeout` | `10s` | Time allowed to read request headers |
+| `-read-timeout` | `0` | Time allowed to read the entire request, including uploads (0 means unlimited) |
+| `-write-timeout` | `0` | Time allowed to write the response, including downloads (0 means unlimited) |
+
+See also the [configuration reference](https://wanetty.github.io/upgopher/configuration.html).
 
 ## Security and limits
 

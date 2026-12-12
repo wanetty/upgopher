@@ -43,7 +43,7 @@
         <a href="#next">Next steps</a>
       </aside>
       <article class="doc-content">
-        <div class="callout"><strong>New in v1.21:</strong> encrypt file transfers in your browser with <code>-encrypt-transfers</code>. <a href="security.html#transfers">See how to enable encrypted transfers.</a></div>
+        <div class="callout"><strong>New in v1.22</strong> · Scan a QR code, <a href="configuration.html#sharing">share one file or open an upload inbox</a>.</div>
         <h2 id="install">Install</h2>
         <h3>macOS with Homebrew</h3>
         <pre><code>brew install --cask wanetty/tap/upgopher</code></pre>
@@ -59,7 +59,7 @@ scoop install upgopher</code></pre>
         <h2 id="first-run">Share your first directory</h2>
         <pre><code>mkdir shared
 upgopher -dir ./shared</code></pre>
-        <p>Open <a href="http://localhost:9090">http://localhost:9090</a>. Other devices on the same network can use your machine's LAN address, for example <code>http://192.168.1.20:9090</code>.</p>
+        <p>Open <a href="http://localhost:9090">http://localhost:9090</a>. Scan the QR code in the terminal or choose <strong>Connect device</strong> in the browser. Other devices on the same network can use your machine's LAN address, for example <code>http://192.168.1.20:9090</code>.</p>
         <div class="callout"><strong>Network exposure:</strong> Upgopher listens on all interfaces. Add <code>-user</code> and <code>-pass</code>, or limit access with your network, VPN, firewall, or reverse proxy.</div>
         <pre><code>upgopher -dir ./shared -user admin -pass 'choose-a-strong-password'</code></pre>
 
@@ -68,25 +68,25 @@ upgopher -dir ./shared</code></pre>
   --name upgopher \
   -p 9090:9090 \
   -v "$PWD:/data" \
-  wanetty/upgopher:1.21.0</code></pre>
+  wanetty/upgopher:1.22.0</code></pre>
         <p>The image runs as a non-root user and serves <code>/data</code>. Ensure that the mounted directory is readable and writable by UID/GID <code>65532</code>, or use <code>-readonly</code> with read permission only.</p>
         <pre><code>docker run -d \
   --name upgopher \
   --restart unless-stopped \
   -p 9090:9090 \
   -v "/srv/share:/data" \
-  ghcr.io/wanetty/upgopher:1.21.0 \
+  ghcr.io/wanetty/upgopher:1.22.0 \
   -dir /data -user admin -pass 'choose-a-strong-password'</code></pre>
         <p>Use an exact version tag for predictable deployments. Move to a newer version deliberately after reading its release notes.</p>
 
         <h2 id="verify">Verify a downloaded archive</h2>
         <p>Every release includes <code>checksums.txt</code>. Download it next to the archive and compare the SHA-256 digest.</p>
         <h3>macOS or Linux</h3>
-        <pre><code>shasum -a 256 upgopher_1.21.0_darwin_arm64.tar.gz
-grep upgopher_1.21.0_darwin_arm64.tar.gz checksums.txt</code></pre>
+        <pre><code>shasum -a 256 upgopher_1.22.0_darwin_arm64.tar.gz
+grep upgopher_1.22.0_darwin_arm64.tar.gz checksums.txt</code></pre>
         <h3>Windows PowerShell</h3>
-        <pre><code>Get-FileHash .\upgopher_1.21.0_windows_amd64.zip -Algorithm SHA256
-Select-String upgopher_1.21.0_windows_amd64.zip .\checksums.txt</code></pre>
+        <pre><code>Get-FileHash .\upgopher_1.22.0_windows_amd64.zip -Algorithm SHA256
+Select-String upgopher_1.22.0_windows_amd64.zip .\checksums.txt</code></pre>
 
         <h2 id="next">Next steps</h2>
         <ul>

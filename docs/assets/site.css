@@ -752,3 +752,7 @@ tr.highlight td {
 @media (max-width: 760px) {
   .release-update { grid-template-columns: 1fr; margin-bottom: 2.5rem; }
 }
+
+.doc-content, .doc-hero { min-width: 0; overflow-wrap: anywhere; }
+.doc-content h2 { scroll-margin-top: 100px; }
+.update-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }

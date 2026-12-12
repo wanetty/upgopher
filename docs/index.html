@@ -24,7 +24,7 @@
       <a class="brand" href="index.html"><img src="assets/logopher.webp" alt="">Upgopher</a>
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links">Menu</button>
       <div class="nav-links" id="nav-links">
-        <a href="#update">New in 1.21</a>
+        <a href="#update">New in 1.22</a>
         <a href="#use-cases">Use cases</a>
         <a href="#install">Install</a>
         <a href="configuration.html">Docs</a>
@@ -36,9 +36,9 @@
   <main id="main">
     <section class="wrap hero">
       <div>
-        <p class="eyebrow">Portable file sharing / v1.21.0</p>
+        <p class="eyebrow">Portable file sharing / v1.22.0</p>
         <h1>One binary.<br>Your files.<br><em>Any browser.</em></h1>
-        <p class="hero-copy">Share files, folders, text, and screenshots between devices. No database, external runtime, or configuration file required.</p>
+        <p class="hero-copy">Scan a QR code to share files, text and screenshots across devices. Run one command on your computer and open a browser on your phone.</p>
         <div class="actions">
           <a class="button" href="getting-started.html">Start in 60 seconds</a>
           <a class="button secondary" href="https://github.com/wanetty/upgopher/releases/latest">Download release</a>
@@ -54,23 +54,23 @@
 
     <section class="wrap release-update" id="update" aria-labelledby="update-title">
       <div>
-        <p class="eyebrow">Important update / v1.21.0</p>
-        <h2 id="update-title">Encrypt files<br>before the tunnel.</h2>
-        <p>Keep the browser you use. Keep the link you share. Upgopher now encrypts file content before it travels through ngrok, Cloudflare Tunnel, trycloudflare, or another HTTP/HTTPS proxy.</p>
-        <p>Uploads are decrypted at your server. Downloads are decrypted in your browser. One flag enables the encrypted transport for files, ZIPs, previews, search excerpts, and shared images.</p>
+        <p class="eyebrow">New in v1.22.0</p>
+        <h2 id="update-title">One file.<br>One download.</h2>
+        <p>Send a report to your phone without sharing the folder around it. Scan the QR code on the same network and download the file in your browser.</p>
+        <p>Collecting photos instead? Open an upload inbox for half an hour. Guests can send files without seeing what others have uploaded.</p>
         <div class="actions">
-          <a class="button" href="security.html#transfers">Explore encrypted transfers</a>
-          <a class="button secondary" href="https://github.com/wanetty/upgopher/releases/tag/v1.21.0">Get v1.21 ↗</a>
+          <a class="button" href="getting-started.html#first-run">Try it on your phone</a>
+          <a class="button secondary" href="configuration.html#reference">Explore all 23 flags</a>
         </div>
       </div>
       <div class="update-details">
-        <span class="update-badge">Browser → encrypted content → your server</span>
-        <h3>One flag. Same file manager.</h3>
-        <pre><code>upgopher -dir ./shared \
-  -encrypt-transfers \
-  -user admin -pass 'your-password'</code></pre>
-        <p>AES-256-GCM · RSA-OAEP · No extra dependencies</p>
-        <p class="update-status">Add <code>-encrypt-transfers</code> to your existing command to enable it.</p>
+        <span class="update-badge">Terminal / Quick sharing</span>
+        <h3>Send a report</h3>
+        <pre><code>upgopher report.pdf -once -expire 10m</code></pre>
+        <p>Stops after one complete download or ten minutes, whichever comes first.</p>
+        <h3>Receive photos</h3>
+        <pre><code>upgopher -drop -dir ./photos -expire 30m</code></pre>
+        <p class="update-status">Matching names? Both photos are kept.</p>
       </div>
     </section>
 
@@ -101,7 +101,7 @@
           <article class="card">
             <span class="number">02 / CLIPBOARD</span>
             <h3>Bridge device clipboards</h3>
-            <p>Share text and screenshots through protected tabs when native clipboard sync is unavailable.</p>
+            <p>Share screenshots and text. Keep the last ten text edits per tab or clear them automatically after a time you choose.</p>
           </article>
           <article class="card">
             <span class="number">03 / DEVELOPMENT</span>
@@ -116,7 +116,7 @@
           <article class="card">
             <span class="number">05 / HOMELAB</span>
             <h3>Add a compact file drop</h3>
-            <p>Run it behind a VPN, tunnel, or reverse proxy without adding an application database.</p>
+            <p>Use <a href="security.html#transfers">encrypted transfers</a> through a tunnel or reverse proxy. The browser encrypts file content before sending it.</p>
           </article>
           <article class="card">
             <span class="number">06 / SUPPORT</span>
@@ -153,7 +153,7 @@
 <span class="prompt">&gt;</span> scoop install upgopher
 <span class="prompt">&gt;</span> upgopher -dir .\shared</pre>
           <pre class="install-panel" id="install-docker" hidden><span class="prompt">$</span> docker run --rm -p 9090:9090 \
-  -v "$PWD:/data" wanetty/upgopher:1.21.0</pre>
+  -v "$PWD:/data" wanetty/upgopher:1.22.0</pre>
           <pre class="install-panel" id="install-go" hidden><span class="prompt">$</span> go install github.com/wanetty/upgopher@latest
 <span class="prompt">$</span> upgopher -dir ./shared</pre>
         </div>
@@ -167,7 +167,7 @@
             <p class="section-label">Interface</p>
             <h2>A practical UI,<br>already inside.</h2>
           </div>
-          <p class="section-intro">Browse folders, upload with progress, download selections as ZIP, search text files, and move clipboard content across screens.</p>
+          <p class="section-intro">Rename, move and copy files. Retry one upload, check a SHA-256 hash or create a download link that expires. ZIP downloads stream directly from the server.</p>
         </div>
         <div class="shot-grid">
           <figure class="shot">

@@ -42,14 +42,14 @@
         <ol>
           <li>Confirm the server is running and note the port in its log.</li>
           <li>Open <code>http://localhost:9090</code> on the host itself.</li>
-          <li>Find the host's LAN address and open <code>http://LAN-IP:9090</code> from the other device.</li>
+          <li>Choose <strong>Connect device</strong> and scan the LAN address. If the first QR points to a VPN or container, find the host's LAN address and open <code>http://LAN-IP:9090</code> from the other device.</li>
           <li>Allow inbound TCP traffic for that port in the host firewall.</li>
           <li>Confirm both devices can route to each other; guest Wi-Fi often isolates clients.</li>
         </ol>
         <p>When <code>-ssl</code> is enabled, use <code>https://</code>. Its default port becomes 443 unless <code>-port</code> was explicitly supplied.</p>
 
         <h2 id="permissions">Uploads or ZIP downloads report permission errors</h2>
-        <p>The process needs read access to shared files, write access for uploads and mutations, and write access to the operating system temporary directory for ZIP creation.</p>
+        <p>The process needs read access to shared files, write access for uploads and mutations, and temporary disk space for encrypted transfers. Ordinary ZIP downloads stream directly.</p>
         <h3>Docker bind mounts</h3>
         <p>The project image runs as UID/GID <code>65532</code>. Grant that identity appropriate access to the host directory, or run the container in read-only mode with readable files.</p>
         <pre><code>sudo chown -R 65532:65532 /srv/share</code></pre>

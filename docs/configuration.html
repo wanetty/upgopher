@@ -41,6 +41,13 @@
         <pre><code>upgopher -dir ./shared -port 8080</code></pre>
         <p><code>-dir</code> selects the shared directory and defaults to <code>./uploads</code>. The directory is created when it does not exist. <code>-port</code> defaults to <code>9090</code>, or <code>443</code> when <code>-ssl</code> is explicitly enabled without a custom port.</p>
 
+        <h3 id="sharing">One file or an upload inbox</h3>
+        <pre><code>upgopher report.pdf -once -expire 10m
+upgopher -drop -dir ./incoming -expire 30m</code></pre>
+        <p>Run one command at a time. A file replaces <code>-dir</code>. One-shot mode closes after a full server write. Use HTTPS for one-shot transfers. The separate <code>-encrypt-transfers</code> option cannot be combined with <code>-once</code>.</p>
+        <p>Drop mode accepts uploads without showing a file list and keeps both copies on conflicts. Use a writable directory. In the regular manager, choose Skip, Keep both or Replace. A server policy overrides this choice. Retry restarts only the affected file.</p>
+        <p>For a temporary link, select a file and choose <strong>Temporary link</strong>. Set a lifetime of 1–10,080 minutes and a limit of 1–10,000 downloads. <a href="security.html#data">Learn what expires</a>.</p>
+
         <h2 id="access">Access controls</h2>
         <h3>Basic Auth</h3>
         <pre><code>upgopher -user admin -pass 'choose-a-strong-password'</code></pre>
@@ -74,22 +81,35 @@
           <table>
             <thead><tr><th>Flag</th><th>Default</th><th>Purpose</th></tr></thead>
             <tbody>
-              <tr><td><code>-dir</code></td><td><code>./uploads</code></td><td>Directory to share.</td></tr>
-              <tr><td><code>-port</code></td><td><code>9090</code></td><td>TCP port; defaults to 443 when only <code>-ssl</code> changes it.</td></tr>
-              <tr><td><code>-user</code></td><td>empty</td><td>Basic Auth username; requires <code>-pass</code>.</td></tr>
-              <tr><td><code>-pass</code></td><td>empty</td><td>Basic Auth password; requires <code>-user</code>.</td></tr>
-              <tr><td><code>-ssl</code></td><td>false</td><td>Enable HTTPS.</td></tr>
-              <tr><td><code>-cert</code></td><td>empty</td><td>PEM certificate path for HTTPS.</td></tr>
-              <tr><td><code>-key</code></td><td>empty</td><td>PEM private key path for HTTPS.</td></tr>
-              <tr><td><code>-encrypt-transfers</code></td><td>false</td><td>Encrypt file transfers in the browser. Requires HTTPS or localhost; protects against passive tunnel observers, not modified HTML/JavaScript. See the security guide.</td></tr>
-              <tr><td><code>-readonly</code></td><td>false</td><td>Disable application upload, create, and delete operations.</td></tr>
-              <tr><td><code>-disable-hidden-files</code></td><td>false</td><td>Keep hidden files out of the UI.</td></tr>
-              <tr><td><code>-max-upload-size</code></td><td><code>0</code></td><td>Maximum upload size in GiB; zero is unlimited.</td></tr>
-              <tr><td><code>-max-tabs</code></td><td><code>10</code></td><td>Maximum shared clipboard tabs.</td></tr>
-              <tr><td><code>-read-header-timeout</code></td><td><code>10s</code></td><td>Maximum time to read request headers.</td></tr>
-              <tr><td><code>-read-timeout</code></td><td><code>0</code></td><td>Maximum time to read a complete request; zero is unlimited.</td></tr>
-              <tr><td><code>-write-timeout</code></td><td><code>0</code></td><td>Maximum response write duration; zero is unlimited.</td></tr>
-              <tr><td><code>-q</code></td><td>false</td><td>Quiet mode.</td></tr>
+              <tr><th colspan="3">Sharing modes</th></tr>
+              <tr><td><code>-dir</code></td><td><code>./uploads</code></td><td>Share this directory</td></tr>
+              <tr><td><code>-readonly</code></td><td><code>off</code></td><td>Allow browsing and downloads without file changes</td></tr>
+              <tr><td><code>-drop</code></td><td><code>off</code></td><td>Accept uploads only and keep both copies on conflicts</td></tr>
+              <tr><td><code>-disable-hidden-files</code></td><td><code>off</code></td><td>Hide dotfiles and disable the visibility toggle</td></tr>
+              <tr><td><code>-once</code></td><td><code>off</code></td><td>Stop after one complete single-file download (incompatible with <code>-encrypt-transfers</code>)</td></tr>
+              <tr><td><code>-expire</code></td><td><code>0</code></td><td>Stop accepting connections after this duration (0 disables expiry)</td></tr>
+              <tr><th colspan="3">Network and logging</th></tr>
+              <tr><td><code>-bind</code></td><td><code>0.0.0.0</code></td><td>Listen on this IP address</td></tr>
+              <tr><td><code>-port</code></td><td><code>9090</code></td><td>Listen on this port (443 with <code>-ssl</code> unless explicitly set)</td></tr>
+              <tr><td><code>-q</code></td><td><code>off</code></td><td>Suppress routine logs and the terminal QR code</td></tr>
+              <tr><th colspan="3">Authentication and encryption</th></tr>
+              <tr><td><code>-user</code></td><td><code>unset</code></td><td>Basic Auth username (requires <code>-pass</code>)</td></tr>
+              <tr><td><code>-pass</code></td><td><code>unset</code></td><td>Basic Auth password (requires <code>-user</code>)</td></tr>
+              <tr><td><code>-ssl</code></td><td><code>off</code></td><td>Enable HTTPS with a self-signed certificate unless both <code>-cert</code> and <code>-key</code> are set</td></tr>
+              <tr><td><code>-cert</code></td><td><code>unset</code></td><td>Path to the HTTPS certificate</td></tr>
+              <tr><td><code>-key</code></td><td><code>unset</code></td><td>Path to the HTTPS private key</td></tr>
+              <tr><td><code>-encrypt-transfers</code></td><td><code>off</code></td><td>Encrypt file content in the browser (HTTPS or localhost, passive observers only)</td></tr>
+              <tr><th colspan="3">Uploads</th></tr>
+              <tr><td><code>-max-upload-size</code></td><td><code>0</code></td><td>Limit each upload request in GiB (0 means unlimited)</td></tr>
+              <tr><td><code>-on-conflict</code></td><td><code>unset</code></td><td>Choose rename, skip or overwrite (unset lets the browser ask and legacy clients overwrite)</td></tr>
+              <tr><th colspan="3">Shared clipboard</th></tr>
+              <tr><td><code>-max-tabs</code></td><td><code>10</code></td><td>Maximum number of clipboard tabs</td></tr>
+              <tr><td><code>-clipboard-history</code></td><td><code>off</code></td><td>Keep the ten most recent previous text entries per tab</td></tr>
+              <tr><td><code>-clipboard-ttl</code></td><td><code>0</code></td><td>Clear text and history after this duration since the last write (0 disables expiry)</td></tr>
+              <tr><th colspan="3">HTTP timeouts</th></tr>
+              <tr><td><code>-read-header-timeout</code></td><td><code>10s</code></td><td>Time allowed to read request headers</td></tr>
+              <tr><td><code>-read-timeout</code></td><td><code>0</code></td><td>Time allowed to read the entire request, including uploads (0 means unlimited)</td></tr>
+              <tr><td><code>-write-timeout</code></td><td><code>0</code></td><td>Time allowed to write the response, including downloads (0 means unlimited)</td></tr>
             </tbody>
           </table>
         </div>
