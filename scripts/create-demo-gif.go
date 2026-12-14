@@ -25,6 +25,8 @@ func main() {
 		delay int
 	}{
 		{"docs/assets/file-manager.png", 220},
+		{"docs/assets/actions.png", 260},
+		{"docs/assets/picker.png", 180},
 		{"docs/assets/directory-tree.png", 180},
 		{"docs/assets/clipboard.png", 220},
 	}

@@ -28,6 +28,21 @@ type TemplateData struct {
 	EncryptTransfers bool
 }
 
+// Assemble the embedded assets once, before serving directory listings.
+var (
+	managerCSS = template.CSS(asset("css/styles.css") + "\n" + asset("css/manager.css"))
+	managerJS  = template.JS(asset("js/main.js") + "\n" + asset("js/manager.js"))
+	cryptoJS   = template.JS(asset("js/crypto.js"))
+)
+
+func asset(name string) string {
+	data, err := staticFiles.ReadFile(name)
+	if err != nil {
+		panic(err)
+	}
+	return string(data)
+}
+
 func init() {
 	var err error
 	indexTemplate, err = template.ParseFS(staticFiles, "templates/index.html")
@@ -38,36 +53,22 @@ func init() {
 
 // GetTemplates generates HTML with embedded resources
 func GetTemplates(table string, currentPath string, downloadButton string, disableHiddenFiles bool, readOnly bool, encrypted ...bool) string {
-	cssBytes, err := fs.ReadFile(staticFiles, "css/styles.css")
-	if err != nil {
-		panic("Error reading CSS: " + err.Error())
-	}
-
-	// CSS percentages are not escaped to avoid display issues
-	cssString := string(cssBytes)
-
-	jsBytes, err := fs.ReadFile(staticFiles, "js/main.js")
-	if err != nil {
-		panic("Error reading JavaScript: " + err.Error())
-	}
-
 	// Configure hidden files display setting
 	hiddenDisplay := "display: flex;"
 	if disableHiddenFiles {
 		hiddenDisplay = "display: none;"
 	}
 
-	cryptoJS, _ := fs.ReadFile(staticFiles, "js/crypto.js")
 	data := TemplateData{
 		EncryptTransfers: len(encrypted) > 0 && encrypted[0],
-		CryptoJavaScript: template.JS(string(cryptoJS)),
-		CSS:              template.CSS(cssString),
+		CryptoJavaScript: cryptoJS,
+		CSS:              managerCSS,
 		Table:            template.HTML(table),
 		CurrentPath:      currentPath,
 		DownloadButton:   template.HTML(downloadButton),
 		HiddenDisplay:    hiddenDisplay,
 		ReadOnlyMode:     readOnly,
-		JavaScript:       template.JS(string(jsBytes)),
+		JavaScript:       managerJS,
 	}
 
 	builder := &strings.Builder{}

@@ -24,8 +24,9 @@
       <a class="brand" href="index.html"><img src="assets/logopher.webp" alt="">Upgopher</a>
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links">Menu</button>
       <div class="nav-links" id="nav-links">
-        <a href="#update">New in 1.22</a>
+        <a href="#update">New in 1.23</a>
         <a href="#use-cases">Use cases</a>
+        <a href="#interface">Screenshots</a>
         <a href="#install">Install</a>
         <a href="configuration.html">Docs</a>
         <a href="https://github.com/wanetty/upgopher">GitHub ↗</a>
@@ -36,7 +37,7 @@
   <main id="main">
     <section class="wrap hero">
       <div>
-        <p class="eyebrow">Portable file sharing / v1.22.0</p>
+        <p class="eyebrow">Portable file sharing / v1.23.0</p>
         <h1>One binary.<br>Your files.<br><em>Any browser.</em></h1>
         <p class="hero-copy">Scan a QR code to share files, text and screenshots across devices. Run one command on your computer and open a browser on your phone.</p>
         <div class="actions">
@@ -45,19 +46,21 @@
         </div>
       </div>
       <figure class="hero-card">
-        <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="assets/file-manager.png">
-          <img src="assets/upgopher-demo.gif" alt="Upgopher browser interface demonstrating file browsing, uploads, and the shared clipboard">
-        </picture>
+        <a href="#interface" aria-label="Explore the interface screenshots">
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset="assets/file-manager.png">
+            <img src="assets/upgopher-demo.gif" alt="Upgopher browser interface demonstrating file browsing, uploads, and the shared clipboard">
+          </picture>
+        </a>
       </figure>
     </section>
 
     <section class="wrap release-update" id="update" aria-labelledby="update-title">
       <div>
-        <p class="eyebrow">New in v1.22.0</p>
-        <h2 id="update-title">One file.<br>One download.</h2>
-        <p>Send a report to your phone without sharing the folder around it. Scan the QR code on the same network and download the file in your browser.</p>
-        <p>Collecting photos instead? Open an upload inbox for half an hour. Guests can send files without seeing what others have uploaded.</p>
+        <p class="eyebrow">New in v1.23.0</p>
+        <h2 id="update-title">File actions,<br>right in the list.</h2>
+        <p>Open the menu beside a file to rename it, choose a destination folder or create a temporary link. Select files across folders for a single ZIP download.</p>
+        <p>Switch clipboard tabs while typing. Pending edits stay with their original tab, even when another device sends an update.</p>
         <div class="actions">
           <a class="button" href="getting-started.html#first-run">Try it on your phone</a>
           <a class="button secondary" href="configuration.html#reference">Explore all 23 flags</a>
@@ -153,40 +156,72 @@
 <span class="prompt">&gt;</span> scoop install upgopher
 <span class="prompt">&gt;</span> upgopher -dir .\shared</pre>
           <pre class="install-panel" id="install-docker" hidden><span class="prompt">$</span> docker run --rm -p 9090:9090 \
-  -v "$PWD:/data" wanetty/upgopher:1.22.0</pre>
+  -v "$PWD:/data" wanetty/upgopher:1.23.0</pre>
           <pre class="install-panel" id="install-go" hidden><span class="prompt">$</span> go install github.com/wanetty/upgopher@latest
 <span class="prompt">$</span> upgopher -dir ./shared</pre>
         </div>
       </div>
     </section>
 
-    <section class="section">
+    <section class="section" id="interface" aria-labelledby="interface-title">
       <div class="wrap">
         <div class="section-head">
           <div>
-            <p class="section-label">Interface</p>
-            <h2>A practical UI,<br>already inside.</h2>
+            <p class="section-label">Interface preview</p>
+            <h2 id="interface-title">From desktop<br>to phone.</h2>
           </div>
-          <p class="section-intro">Rename, move and copy files. Retry one upload, check a SHA-256 hash or create a download link that expires. ZIP downloads stream directly from the server.</p>
+          <p class="section-intro">Explore the redesigned file manager and shared clipboard. Choose a screenshot to enlarge it.</p>
         </div>
         <div class="shot-grid">
           <figure class="shot">
-            <img src="assets/file-manager.png" alt="Upgopher file manager showing files, upload controls, breadcrumbs, and file actions">
-            <figcaption>File manager / upload and browse</figcaption>
+            <a href="assets/actions.png" aria-label="Enlarge file actions">
+              <img src="assets/actions.png" width="1152" height="840" loading="lazy" alt="File menu with preview, search, sharing, rename, move and copy options">
+            </a>
+            <figcaption><strong>File actions</strong>Open the menu beside a file to rename, move or share it.</figcaption>
           </figure>
           <figure class="shot">
-            <img src="assets/clipboard.png" alt="Upgopher shared clipboard with tabs, text content, and screenshot sharing">
-            <figcaption>Shared clipboard / text and images</figcaption>
+            <a href="assets/picker.png" aria-label="Enlarge uploads">
+              <img src="assets/picker.png" width="1152" height="840" loading="lazy" alt="Upload panel with file and folder pickers and a drop zone">
+            </a>
+            <figcaption><strong>Uploads</strong>Drop a folder onto the list or choose files from your device.</figcaption>
+          </figure>
+          <figure class="shot phone">
+            <a href="assets/mobile.png" aria-label="Enlarge files on mobile">
+              <img src="assets/mobile.png" width="390" height="844" loading="lazy" alt="Phone view with file names, sizes and direct download buttons">
+            </a>
+            <figcaption><strong>Files on mobile</strong>Tap the download arrow to save a file.</figcaption>
           </figure>
           <figure class="shot">
-            <img src="assets/directory-tree.png" alt="Upgopher directory tree panel with nested folders">
-            <figcaption>Directory tree / fast navigation</figcaption>
+            <a href="assets/directory-tree.png" aria-label="Enlarge folder navigation">
+              <img src="assets/directory-tree.png" width="1152" height="840" loading="lazy" alt="Expanded folder tree beside the file list">
+            </a>
+            <figcaption><strong>Folder navigation</strong>Browse nested folders without losing your place.</figcaption>
           </figure>
           <figure class="shot">
-            <img src="assets/mobile.png" alt="Upgopher file manager adapted to a narrow mobile viewport">
-            <figcaption>Responsive UI / phone viewport</figcaption>
+            <a href="assets/clipboard.png" aria-label="Enlarge shared clipboard">
+              <img src="assets/clipboard.png" width="1152" height="840" loading="lazy" alt="Clipboard editor with tabs, history and automatic saving">
+            </a>
+            <figcaption><strong>Shared clipboard</strong>Send text between devices and revisit earlier edits.</figcaption>
+          </figure>
+          <figure class="shot phone">
+            <a href="assets/mobile-actions.png" aria-label="Enlarge mobile actions">
+              <img src="assets/mobile-actions.png" width="375" height="780" loading="lazy" alt="Bottom sheet of file actions on a phone with encrypted transfers enabled">
+            </a>
+            <figcaption><strong>Mobile actions</strong>Tap the three dots to open the full menu.</figcaption>
           </figure>
         </div>
+        <dialog class="viewer" aria-labelledby="shot-title">
+          <div class="viewer-bar">
+            <strong id="shot-title"></strong>
+            <form method="dialog"><button>Close</button></form>
+          </div>
+          <a class="viewer-full" aria-label="Open full-size image"><img alt=""></a>
+          <div class="viewer-bar">
+            <button type="button" class="previous">Previous</button>
+            <span aria-live="polite"></span>
+            <button type="button" class="next">Next</button>
+          </div>
+        </dialog>
       </div>
     </section>
 

@@ -37,10 +37,10 @@ function loadBreadcrumbs() {
     var currentPath = pathInput ? pathInput.value : '';
 
     // Always show the home crumb
-    var homeHtml = '<a class="breadcrumb-segment" href="/" title="Root"><i class="fa fa-home"></i></a>';
+    var homeHtml = '<a class="breadcrumb-segment" href="/" title="Root"><i class="icon icon-home"></i> Home</a>';
 
     if (!currentPath) {
-        bar.innerHTML = homeHtml + '<span class="breadcrumb-segment active">Root</span>';
+        bar.innerHTML = homeHtml;
         return;
     }
 
@@ -83,17 +83,20 @@ function openTab(evt, tabName) {
     tablinks = document.getElementsByClassName("tab-link");
     for (i = 0; i < tablinks.length; i++) {
         tablinks[i].classList.remove("active");
+        tablinks[i].setAttribute('aria-pressed', 'false');
     }
 
     // Show the current tab and add "active" class to the button that opened the tab
     document.getElementById(tabName).classList.add("active");
     evt.currentTarget.classList.add("active");
+    evt.currentTarget.setAttribute("aria-pressed","true");
 }
 
 document.addEventListener('DOMContentLoaded', function () {
     const checkbox = document.getElementById('showAlertCheckbox');
 
-    // Load clipboard tabs on page load
+    // Wait for the first tab before accepting edits.
+    setClipboardEditable(false);
     loadClipboardTabs();
 
     // Initialize auto-save (SSE + debounce + toggle)
@@ -134,86 +137,91 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    // Code for hidden files handling
-    fetch('/showhiddenfiles')
+    checkbox.disabled = true;
+    checkedFetch('/showhiddenfiles')
         .then(response => response.json())
-        .then(data => {
-            if (data === true) {
-                checkbox.checked = true;
-            } else {
-                checkbox.checked = false;
-            }
+        .then(visible => {
+            checkbox.checked = visible;
+            checkbox.disabled = false;
         })
-        .catch(error => {
-            console.error('Error fetching showHiddenFiles status:', error);
-        });
+        .catch(() => showToast('Cannot load hidden file settings', 'error'));
 
-    checkbox.addEventListener('change', function () {
-        fetch('/showhiddenfiles', {
-            method: 'POST',
-        })
-            .then(data => {
-                window.location.reload();
-            })
-            .catch(error => {
-                console.error('Error:', error);
-            });
+    checkbox.addEventListener('change', async function () {
+        checkbox.disabled = true;
+        try {
+            await checkedFetch('/showhiddenfiles', {method:'POST'});
+            await refreshListing();
+        } catch (error) {
+            checkbox.checked = !checkbox.checked;
+            showToast(error.message, 'error');
+        } finally {
+            checkbox.disabled = false;
+        }
     });
-
-    // Add logic to display the selected file name
-    const fileInput = document.getElementById('file-upload');
-    const fileNameDisplay = document.getElementById('file-name');
-
-    if (fileInput && fileNameDisplay) {
-        fileInput.addEventListener('change', function () {
-            if (this.files && this.files.length > 0) {
-                fileNameDisplay.textContent = this.files[0].name;
-            } else {
-                fileNameDisplay.textContent = ''; // Clear if no file selected
-            }
-        });
-    }
 
     // Initialize file upload with progress
     setupFileUpload();
 });
 
 // Function to save text to shared clipboard
-function saveToSharedClipboard(isAutoSave) {
-    var clipboardText = document.getElementById('shared-clipboard-textarea').value;
-    var headers = { 'Content-Type': 'text/plain' };
-    var token = clipboardTokenCache[currentClipboardTab];
-    if (token) headers['X-Tab-Token'] = token;
+// A draft belongs to its tab. Serialize writes per tab and only clear the
+// exact draft that was acknowledged, even if the user has since typed more.
+const clipboardDrafts = new Map();
+const clipboardWrites = new Map();
+let clipboardRead = 0;
 
+function saveToSharedClipboard(isAutoSave = false) {
+    const tab = currentClipboardTab;
+    const editor = document.getElementById('shared-clipboard-textarea');
+    if (editor.disabled) return;
+    clearTimeout(_autoSaveTimer);
+    const draft = clipboardDrafts.get(tab) || {text: editor.value};
+    clipboardDrafts.set(tab, draft);
+    const previous = clipboardWrites.get(tab);
+    if (previous?.draft === draft) return previous.done;
+    const headers = {'Content-Type': 'text/plain'};
+    if (clipboardTokenCache[tab]) headers['X-Tab-Token'] = clipboardTokenCache[tab];
     if (isAutoSave) setAutoSaveStatus('saving');
-
-    fetch('/clipboard?tab=' + encodeURIComponent(currentClipboardTab), {
-        method: 'POST',
-        headers: headers,
-        body: clipboardText
-    })
-        .then(function (response) {
-            if (response.status === 401) {
-                setClipboardEditable(false);
-                showTokenUnlockRow(currentClipboardTab, function () { saveToSharedClipboard(isAutoSave); });
-                return;
+    const write = {draft};
+    clipboardWrites.set(tab, write);
+    write.done = (async () => {
+        try {
+            await previous?.done;
+            const response = await fetch('/clipboard?tab=' + encodeURIComponent(tab), {
+                method: 'POST', headers, body: draft.text
+            });
+            if (!response.ok) throw Error('Could not save "' + tab + '". Your edit is still pending.');
+            if (clipboardDrafts.get(tab) !== draft) return;
+            clipboardDrafts.delete(tab);
+            if (tab === currentClipboardTab) {
+                setAutoSaveStatus(!_autoSaveEnabled ? 'off' : isAutoSave ? 'saved' : 'idle');
+                if (!isAutoSave) showToast('Saved to "' + tab + '"');
             }
-            if (!response.ok) throw new Error('Error saving to shared clipboard');
-            _isLocallyDirty = false; // save succeeded — SSE updates can be applied again
-            if (isAutoSave) {
-                setAutoSaveStatus('saved');
-                loadClipboardTabs(false);
-            } else {
-                showToast('Saved to "' + currentClipboardTab + '"');
-                loadClipboardTabs(false);
-            }
-        })
-        .catch(function (error) {
-            if (isAutoSave) {
-                setAutoSaveStatus('idle');
-            }
+            loadClipboardTabs(false);
+        } catch (error) {
+            if (clipboardDrafts.get(tab) !== draft) return;
+            if (tab === currentClipboardTab) setAutoSaveStatus('unsaved');
             showToast(error.message, 'error');
-        });
+        } finally {
+            if (clipboardWrites.get(tab) === write) clipboardWrites.delete(tab);
+        }
+    })();
+    return write.done;
+}
+
+function leaveClipboardTab() {
+    clearTimeout(_autoSaveTimer);
+    if (_autoSaveEnabled && clipboardDrafts.has(currentClipboardTab)) saveToSharedClipboard(true);
+    if (_sseSource) _sseSource.close();
+    _sseSource = null;
+    ++clipboardRead;
+    ++_tabSelectionSeq;
+    hideTokenUnlockRow();
+}
+
+function displayClipboardText(content) {
+    document.getElementById('shared-clipboard-textarea').value = content;
+    document.getElementById('clipboard-char-count').textContent = 'chars: ' + content.length;
 }
 
 // Function to copy text from shared clipboard to local clipboard
@@ -225,29 +233,7 @@ function copyFromSharedClipboard() {
         return;
     }
 
-    navigator.clipboard.writeText(clipboardText)
-        .then(function () { showToast('Copied to local clipboard'); })
-        .catch(function () {
-            try {
-                var textArea = document.createElement('textarea');
-                textArea.value = clipboardText;
-                textArea.style.position = 'fixed';
-                textArea.style.left = '-999999px';
-                textArea.style.top = '-999999px';
-                document.body.appendChild(textArea);
-                textArea.focus();
-                textArea.select();
-                var successful = document.execCommand('copy');
-                document.body.removeChild(textArea);
-                if (successful) {
-                    showToast('Copied to local clipboard');
-                } else {
-                    showToast('Could not copy to clipboard', 'error');
-                }
-            } catch (err) {
-                showToast('Could not copy: ' + err.message, 'error');
-            }
-        });
+    copyValue(clipboardText, 'Copy text');
 }
 
 // ── Shared screenshots gallery ────────────────────────────────────────────────
@@ -368,7 +354,11 @@ function loadScreenshots() {
         renderScreenshots(images);
     })
     .catch(function (err) {
-        console.error('Error loading screenshots:', err);
+        grid.textContent = 'Could not load images. ';
+        const retry = document.createElement('button');
+        retry.textContent = 'Retry';
+        retry.onclick = loadScreenshots;
+        grid.append(retry);
     });
 }
 
@@ -442,24 +432,25 @@ function renderScreenshots(images) {
         
         var isSecure = window.isSecureContext || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
         if (isSecure) {
-            copyBtn.innerHTML = '<i class="fa fa-clipboard"></i> Copy';
+            copyBtn.innerHTML = '<i class="icon icon-clipboard"></i> Copy';
             copyBtn.onclick = function (e) {
                 e.stopPropagation();
                 copyScreenshotToClipboard(img.id);
             };
         } else {
-            copyBtn.innerHTML = '<i class="fa fa-eye"></i> View/Copy';
+            copyBtn.innerHTML = '<i class="icon icon-eye"></i> View/Copy';
             copyBtn.onclick = function (e) {
                 e.stopPropagation();
                 window.open('/screenshot/' + img.id, '_blank', 'noopener');
-                showToast('Click derecho sobre la imagen -> "Copiar imagen" para copiarla manualmente.', 'info');
+                showToast('Right-click the image and choose Copy Image.', 'info');
             };
         }
 
         var deleteBtn = document.createElement('button');
         deleteBtn.type = 'button';
+        deleteBtn.title = 'Delete image';
         deleteBtn.className = 'btn btn-delete-img';
-        deleteBtn.innerHTML = '<i class="fa fa-trash"></i>';
+        deleteBtn.innerHTML = '<i class="icon icon-trash"></i>';
         deleteBtn.onclick = function (e) {
             e.stopPropagation();
             deleteScreenshot(img.id);
@@ -533,8 +524,8 @@ function fallbackCopyScreenshot(blob) {
     setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
 }
 
-function deleteScreenshot(id) {
-    if (!confirm('Are you sure you want to delete this screenshot?')) return;
+async function deleteScreenshot(id) {
+    if (!await confirmRemoval('Delete this screenshot?')) return;
 
     fetch('/api/v1/screenshots/image?id=' + id, {
         method: 'DELETE'
@@ -559,17 +550,6 @@ function initScreenshotsRealtime() {
     };
 }
 
-function toggleSslGuide() {
-    var panel = document.getElementById('ssl-guide-panel');
-    if (!panel) return;
-    if (panel.style.display === 'none') {
-        panel.style.display = 'block';
-    } else {
-        panel.style.display = 'none';
-    }
-}
-
-// Other functions...
 function dropHandler(ev) {
     ev.preventDefault();
 
@@ -807,40 +787,8 @@ async function runQueue() {
     running = false;
     document.getElementById('upload-form').reset();
     document.getElementById('file-name').textContent = '';
-    try {
-        const page = await fetch(location.href);
-        const doc = new DOMParser().parseFromString(await page.text(),'text/html');
-        const body = doc.getElementById('fileTableBody');
-        if (body) { document.getElementById('fileTableBody').replaceWith(body); initCheckboxes(); }
-    } catch { showToast('Refresh to view changes','error'); }
-}
-
-async function manage(action) {
-    const selected = document.querySelectorAll('.file-select-checkbox:checked');
-    if (selected.length !== 1) return showToast('Select one item in this folder','error');
-    const path = selected[0].dataset.path;
-    const name = new TextDecoder().decode(Uint8Array.from(atob(path), c => c.charCodeAt(0))).replaceAll('\\','/');
-    const body = {action,path};
-    if (action === 'move' || action === 'copy') {
-        const dst = prompt('Destination path including name, relative to shared folder',name);
-        if (!dst || dst === name) return;
-        body.destination = btoa(Array.from(new TextEncoder().encode(dst),b=>String.fromCharCode(b)).join(''));
-    }
-    if (action === 'share') {
-        body.minutes = Number(prompt('Expires in minutes (1–10080)','30'));
-        if (!body.minutes) return;
-        body.limit = Number(prompt('Maximum downloads (1–10000)','1'));
-        if (!body.limit) return;
-    }
-    try {
-        const res = await fetch('/api/v1/manage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-        if (!res.ok) throw Error(await res.text());
-        const data = await res.json();
-        if (data.url) prompt('Copy this temporary link',location.origin + data.url);
-        else if (data.sha256) prompt('SHA-256',data.sha256);
-        else if (action === 'info') alert([data.name,data.folder?'Folder':data.size+' bytes',new Date(data.modified).toLocaleString()].join('\n'));
-        else {setSelectedFiles(getSelectedFiles().filter(p=>p!==path));location.reload();}
-    } catch (e) {showToast(e.message,'error');}
+    setUploadPanel(false);
+    await refreshListing();
 }
 
 async function showHistory() {
@@ -864,107 +812,8 @@ async function showHistory() {
     } catch (e) {showToast(e.message,'error');}
 }
 
-function copyToClipboard(pathBase64, fileName) {
-    const decodedPath = atob(pathBase64);
-    const baseUrl = window.location.origin;
-
-    // Create a clean path without duplicate slashes
-    let path = decodedPath;
-
-    // Remove leading slashes in decodedPath if they exist
-    while (path.startsWith('/')) {
-        path = path.substring(1);
-    }
-
-    // Ensure slash between path and fileName
-    if (path) {
-        path = path.endsWith('/') ? path + fileName : path + '/' + fileName;
-    } else {
-        path = fileName;
-    }
-
-    // Create the final URL ensuring there's only one slash after /raw/
-    const urlWithParam = baseUrl + "/raw/" + path;
-
-    navigator.clipboard.writeText(urlWithParam);
-}
-
-function showCustomPathForm(fileName, currentPath) {
-    const originalPath = currentPath ? atob(currentPath) + "/" + fileName : fileName;
-    document.getElementById('originalPath').value = originalPath;
-    document.getElementById('customPath').value = '';
-    document.getElementById('customPathModal').style.display = 'flex';
-    document.body.style.overflow = 'hidden';
-}
-
-function closeCustomPathModal() {
-    document.getElementById('customPathModal').style.display = 'none';
-    document.body.style.overflow = 'auto';
-}
-
-function createCustomPath() {
-    const originalPath = document.getElementById('originalPath').value;
-    const customPath = document.getElementById('customPath').value;
-
-    if (!customPath) {
-        alert('Please enter a custom path');
-        return;
-    }
-
-    fetch('/custom-path', {
-        method: 'POST',
-        headers: {
-            'Accept': 'application/json',
-            'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: 'originalPath=' + encodeURIComponent(originalPath) + '&customPath=' + encodeURIComponent(customPath)
-    })
-        .then(response => {
-            if (!response.ok) {
-                throw new Error('Invalid path, already used or incompatible format');
-            }
-            return response.text();
-        })
-        .then(result => {
-            alert('Custom path created successfully!\nAccess your file at: ' + window.location.origin + '/' + customPath);
-            closeCustomPathModal();
-            window.location.reload();
-        })
-        .catch(error => {
-            alert('Error creating custom path: ' + error.message);
-        });
-}
-
-// Close modal when clicking outside of it
-window.onclick = function (event) {
-    if (event.target == document.getElementById('customPathModal')) {
-        closeCustomPathModal();
-    }
-    if (event.target == document.getElementById('searchModal')) {
-        closeSearchModal();
-    }
-    if (event.target == document.getElementById('fileViewerModal')) {
-        closeFileViewer();
-    }
-    if (event.target == document.getElementById('newFolderModal')) {
-        closeNewFolderModal();
-    }
-    if (event.target == document.getElementById('errorModal')) {
-        closeErrorModal();
-    }
-}
-
-// Close modal with Escape key
 document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') {
-        closeCustomPathModal();
-        closeSearchModal();
-        closeFileViewer();
-        closeNewFolderModal();
-        closeErrorModal();
-        closeTreePanel();
-    }
-    if (event.key === 'Enter' && document.getElementById('newFolderModal').style.display === 'flex') {
+    if (event.key === 'Enter' && event.target.id === 'newFolderName') {
         event.preventDefault();
         createFolder();
     }
@@ -990,13 +839,12 @@ function showSearchModal(filePath, fileName) {
     currentFilePath = filePath;
 
     // Ensure the file name is displayed safely
-    document.getElementById('searchFileName').textContent = escapeHtml(fileName);
+    document.getElementById('searchFileName').textContent = fileName;
 
     document.getElementById('searchTerm').value = '';
     document.getElementById('searchResults').innerHTML = '<div class="placeholder-text">Enter a search term above to find matches</div>';
     document.getElementById('resultCount').textContent = '(0)';
-    document.getElementById('searchModal').style.display = 'flex';
-    document.body.style.overflow = 'hidden';
+    document.getElementById('searchModal').showModal();
 
     const searchInput = document.getElementById('searchTerm');
 
@@ -1020,8 +868,7 @@ function showSearchModal(filePath, fileName) {
 }
 
 function closeSearchModal() {
-    document.getElementById('searchModal').style.display = 'none';
-    document.body.style.overflow = 'auto';
+    document.getElementById('searchModal').close();
 
     // Clear variables to free memory and prevent potential security leaks
     currentFilePath = '';
@@ -1192,11 +1039,10 @@ function highlightSearchTerm(text, term) {
 function openFileViewer(filePath, fileName) {
     if (!filePath || typeof filePath !== 'string') return;
 
-    var safeFileName = escapeHtml(fileName || 'File');
+    var safeFileName = fileName || 'File';
     document.getElementById('fileViewerFileName').textContent = safeFileName;
     document.getElementById('fileViewerContent').textContent = 'Loading...';
-    document.getElementById('fileViewerModal').style.display = 'flex';
-    document.body.style.overflow = 'hidden';
+    document.getElementById('fileViewerModal').showModal();
 
     fetch('/file-content?path=' + encodeURIComponent(filePath))
         .then(function (response) {
@@ -1216,8 +1062,7 @@ function openFileViewer(filePath, fileName) {
 }
 
 function closeFileViewer() {
-    document.getElementById('fileViewerModal').style.display = 'none';
-    document.body.style.overflow = 'auto';
+    document.getElementById('fileViewerModal').close();
     document.getElementById('fileViewerContent').textContent = '';
 }
 
@@ -1244,9 +1089,9 @@ function setSelectedFiles(paths) {
 }
 
 function initCheckboxes() {
-    var selected = getSelectedFiles();
+    var selected = new Set(getSelectedFiles());
     document.querySelectorAll('.file-select-checkbox').forEach(function (cb) {
-        cb.checked = selected.indexOf(cb.dataset.path) !== -1;
+        cb.checked = selected.has(cb.dataset.path);
     });
     updateDownloadSelectedBtn();
     updateSelectAllCheckbox();
@@ -1265,43 +1110,32 @@ function onCheckboxChange(checkbox) {
 }
 
 function selectAll(checked) {
-    var checkboxes = document.querySelectorAll('.file-select-checkbox');
-    var selected = getSelectedFiles();
-    if (checked) {
-        checkboxes.forEach(function (cb) {
-            cb.checked = true;
-            if (selected.indexOf(cb.dataset.path) === -1) {
-                selected.push(cb.dataset.path);
-            }
-        });
-    } else {
-        var pagePaths = Array.from(checkboxes).map(function (cb) { return cb.dataset.path; });
-        selected = selected.filter(function (p) { return pagePaths.indexOf(p) === -1; });
-        checkboxes.forEach(function (cb) { cb.checked = false; });
-    }
-    setSelectedFiles(selected);
+    const selected = new Set(getSelectedFiles());
+    document.querySelectorAll('.file-select-checkbox').forEach(cb => {
+        cb.checked = checked;
+        if (checked) selected.add(cb.dataset.path);
+        else selected.delete(cb.dataset.path);
+    });
+    setSelectedFiles(Array.from(selected));
+    updateSelectAllCheckbox();
 }
 
 function updateSelectAllCheckbox() {
     var checkboxes = Array.from(document.querySelectorAll('.file-select-checkbox'));
     var selectAllCb = document.getElementById('selectAllCheckbox');
-    if (!selectAllCb || checkboxes.length === 0) return;
+    if (!selectAllCb) return;
+    selectAllCb.disabled = !checkboxes.length;
     var allChecked = checkboxes.every(function (cb) { return cb.checked; });
     var someChecked = checkboxes.some(function (cb) { return cb.checked; });
-    selectAllCb.checked = allChecked;
+    selectAllCb.checked = !!checkboxes.length && allChecked;
     selectAllCb.indeterminate = !allChecked && someChecked;
 }
 
 function updateDownloadSelectedBtn() {
-    var selected = getSelectedFiles();
-    var btn = document.getElementById('downloadSelectedBtn');
-    if (!btn) return;
-    if (selected.length === 0) {
-        btn.style.display = 'none';
-    } else {
-        btn.style.display = 'inline-block';
-        btn.innerHTML = '<i class="fa fa-download"></i> Download Selected (' + selected.length + ')';
-    }
+    const count = getSelectedFiles().length;
+    const bar = document.getElementById('selection');
+    bar.hidden = !count;
+    bar.querySelector('strong').textContent = count + ' selected';
 }
 
 function downloadSelected() {
@@ -1346,16 +1180,21 @@ function downloadSelected() {
         });
 }
 
-function sortTable(n, type = 'string') {
+function sortTable(n, type = 'string', order) {
     const table = document.querySelector(".styled-table tbody");
     const rows = Array.from(table.rows);
     const isAsc = table.dataset.sortOrder === 'asc';
-    const sortOrder = isAsc ? 'desc' : 'asc';
+    const sortOrder = order || (isAsc && table.dataset.column === String(n) ? 'desc' : 'asc');
+    table.dataset.column = n;
+    document.querySelectorAll('.styled-table th').forEach((header, i) => {
+        if (i === n) header.setAttribute('aria-sort', sortOrder === 'asc' ? 'ascending' : 'descending');
+        else header.removeAttribute('aria-sort');
+    });
     table.dataset.sortOrder = sortOrder;
 
     rows.sort((rowA, rowB) => {
-        const cellA = rowA.cells[n].innerText.trim();
-        const cellB = rowB.cells[n].innerText.trim();
+        const cellA = n === 1 ? rowA.dataset.name : rowA.cells[n].textContent.trim();
+        const cellB = n === 1 ? rowB.dataset.name : rowB.cells[n].textContent.trim();
 
         // Last Modified column (date sorting) — now at index 4 due to checkbox column
         if (n === 4) {
@@ -1371,8 +1210,8 @@ function sortTable(n, type = 'string') {
             return 0;
         }
         if (type === 'number') {
-            const numA = parseFloat(cellA) || 0;
-            const numB = parseFloat(cellB) || 0;
+            const numA = Number(rowA.dataset.bytes) || 0;
+            const numB = Number(rowB.dataset.bytes) || 0;
             return sortOrder === 'asc' ? numA - numB : numB - numA;
         } else {
             if (cellA < cellB) return sortOrder === 'asc' ? -1 : 1;
@@ -1384,14 +1223,14 @@ function sortTable(n, type = 'string') {
     table.innerHTML = "";
     rows.forEach(row => table.appendChild(row));
 
-    document.querySelectorAll("th i").forEach(icon => icon.className = 'fa');
+    document.querySelectorAll("th i").forEach(icon => icon.className = 'icon');
     const iconId = n === 1 ? 'name-icon' :
         n === 3 ? 'size-icon' :
             n === 4 ? 'modified-icon' :
                 n === 5 ? 'custom-path-icon' : '';
     if (iconId) {
         const icon = document.getElementById(iconId);
-        icon.className = "fa fa-sort-" + (sortOrder === 'asc' ? 'asc' : 'desc');
+        icon.className = "icon icon-sort-" + (sortOrder === 'asc' ? 'asc' : 'desc');
     }
 }
 
@@ -1486,13 +1325,11 @@ function setupFileUpload() {
     var folderInput = document.getElementById('folder-upload');
     var fileNameDisplay = document.getElementById('file-name');
 
-    if (!uploadForm || !fileInput) {
-        console.error('Upload form or file input not found');
-        return;
-    }
+    if (!uploadForm || !fileInput) return;
 
     // Show selected file count when file picker changes
     fileInput.addEventListener('change', function() {
+        if (fileInput.files.length) folderInput.value = '';
         if (fileNameDisplay) {
             var count = fileInput.files.length;
             if (count === 0) {
@@ -1507,6 +1344,7 @@ function setupFileUpload() {
 
     if (folderInput) {
         folderInput.addEventListener('change', function() {
+            if (folderInput.files.length) fileInput.value = '';
             if (fileNameDisplay && folderInput.files.length > 0) {
                 var firstPath = folderInput.files[0].webkitRelativePath;
                 var folderName = firstPath.split('/')[0];
@@ -1543,7 +1381,7 @@ function setupFileUpload() {
         }
 
         if (fileItems.length === 0) {
-            alert('Por favor selecciona un archivo o carpeta');
+            showToast('Choose files or a folder first', 'error');
             return;
         }
 
@@ -1555,7 +1393,6 @@ function setupFileUpload() {
 var _sseSource = null;           // active EventSource
 var _autoSaveTimer = null;       // debounce timer handle
 var _autoSaveEnabled = true;     // current state
-var _isLocallyDirty = false;     // true when user has typed but the save hasn't completed yet
 var AUTOSAVE_DEBOUNCE_MS = 1200; // ms to wait after last keystroke before saving
 
 /**
@@ -1575,12 +1412,15 @@ function initAutoSave() {
 
 /** Called on every textarea input event. */
 function onClipboardInput() {
-    if (!_autoSaveEnabled) return;
-    _isLocallyDirty = true;        // mark that the textarea has unsaved local changes
+    ++clipboardRead;
+    const tab = currentClipboardTab;
+    const draft = {text: document.getElementById('shared-clipboard-textarea').value};
+    clipboardDrafts.set(tab, draft);
     clearTimeout(_autoSaveTimer);
-    setAutoSaveStatus('pending');
-    _autoSaveTimer = setTimeout(function () {
-        saveToSharedClipboard(true); // true = called by auto-save
+    setAutoSaveStatus(_autoSaveEnabled ? 'pending' : 'unsaved');
+    if (!_autoSaveEnabled) return;
+    _autoSaveTimer = setTimeout(() => {
+        if (tab === currentClipboardTab && clipboardDrafts.get(tab) === draft) saveToSharedClipboard(true);
     }, AUTOSAVE_DEBOUNCE_MS);
 }
 
@@ -1590,7 +1430,9 @@ function toggleAutoSave(enabled) {
     localStorage.setItem('upgopher_autosave', enabled ? '1' : '0');
     if (!enabled) {
         clearTimeout(_autoSaveTimer);
-        setAutoSaveStatus('off');
+        setAutoSaveStatus(clipboardDrafts.has(currentClipboardTab) ? 'unsaved' : 'off');
+    } else if (clipboardDrafts.has(currentClipboardTab)) {
+        saveToSharedClipboard(true);
     } else {
         setAutoSaveStatus('idle');
     }
@@ -1603,7 +1445,7 @@ function toggleAutoSave(enabled) {
 function setAutoSaveStatus(state) {
     var el = document.getElementById('autosave-status');
     if (!el) return;
-    var labels = { idle: '', pending: '…', saving: 'Saving…', saved: 'Auto-saved ✓', off: 'Auto-save off' };
+    var labels = { idle: '', unsaved: 'Unsaved', pending: '…', saving: 'Saving…', saved: 'Auto-saved', off: 'Auto-save off' };
     el.textContent = labels[state] || '';
     el.className = 'autosave-status autosave-' + state;
 }
@@ -1639,11 +1481,11 @@ function connectClipboardSSE(tabName) {
     es.addEventListener('change', function (e) {
         var changedTab = e.data.trim();
         // Only react if we're still on the same tab
-        if (changedTab !== currentClipboardTab) return;
+        if (es !== _sseSource || changedTab !== currentClipboardTab) return;
         // Don't overwrite while the user has unsaved local edits.
         // We use a dirty flag rather than checking activeElement so that
         // users who only have focus (e.g. to read/copy) still receive updates.
-        if (_isLocallyDirty) return;
+        if (clipboardDrafts.has(changedTab)) return;
         // Re-fetch content silently
         fetchClipboardContent(changedTab);
     });
@@ -1659,6 +1501,7 @@ function connectClipboardSSE(tabName) {
  * Does NOT change currentClipboardTab — used for silent background refreshes.
  */
 function fetchClipboardContent(tabName) {
+    const request = ++clipboardRead;
     var headers = {};
     var token = clipboardTokenCache[tabName];
     if (token) headers['X-Tab-Token'] = token;
@@ -1670,8 +1513,8 @@ function fetchClipboardContent(tabName) {
         })
         .then(function (content) {
             if (content === null || content === undefined) return;
-            document.getElementById('shared-clipboard-textarea').value = content;
-            document.getElementById('clipboard-char-count').textContent = 'chars: ' + content.length;
+            if (request !== clipboardRead || tabName !== currentClipboardTab || clipboardDrafts.has(tabName)) return;
+            displayClipboardText(content);
             // Refresh tab metadata to update updatedAt
             loadClipboardTabs(false);
         })
@@ -1681,7 +1524,7 @@ function fetchClipboardContent(tabName) {
 // ── Clipboard multi-tab management ───────────────────────────────────────────
 var currentClipboardTab = 'default';
 var clipboardTabsCache = [];
-var clipboardTokenCache = {}; // tabName → plaintext token (in-memory only)
+var clipboardTokenCache = Object.create(null); // tabName → plaintext token (in-memory only)
 var _tabSelectionSeq  = 0;   // incremented on each selectClipboardTab call to discard stale responses
 var _tokenUnlockTabName = null; // tab name for which the unlock row is currently shown
 
@@ -1730,7 +1573,7 @@ function renderClipboardTabs(tabs) {
         label.className = 'clipboard-tab-label';
         if (tab.protected) {
             var lock = document.createElement('i');
-            lock.className = 'fa fa-lock tab-lock-icon';
+            lock.className = 'icon icon-lock tab-lock-icon';
             label.appendChild(lock);
             label.appendChild(document.createTextNode(tab.name));
         } else {
@@ -1744,11 +1587,11 @@ function renderClipboardTabs(tabs) {
         if (tab.name !== 'default') {
             var closeBtn = document.createElement('button');
             closeBtn.className = 'clipboard-tab-close';
-            closeBtn.innerHTML = '&times;';
+            closeBtn.innerHTML = '<i class="icon icon-times"></i>';
             closeBtn.title = 'Delete tab';
-            closeBtn.onclick = (function (el, name) {
-                return function (e) { e.stopPropagation(); showDeleteConfirm(el, name); };
-            })(item, tab.name);
+            closeBtn.onclick = async () => {
+                if (await confirmRemoval('Delete clipboard tab “' + tab.name + '” and its text?')) deleteClipboardTab(tab.name);
+            };
             item.appendChild(closeBtn);
         }
 
@@ -1757,9 +1600,13 @@ function renderClipboardTabs(tabs) {
 }
 
 function selectClipboardTab(name) {
+    leaveClipboardTab();
     currentClipboardTab = name;
-    _isLocallyDirty = false; // switching tabs resets any local unsaved state
-    var seq = ++_tabSelectionSeq; // capture sequence number — stale responses are discarded
+    const seq = _tabSelectionSeq;
+    displayClipboardText('');
+    setClipboardEditable(false);
+    setAutoSaveStatus(_autoSaveEnabled ? 'idle' : 'off');
+    updateForgetTokenBtn();
 
     document.querySelectorAll('#clipboard-tabs-list .clipboard-tab-item').forEach(function (el) {
         el.classList.toggle('active', el.dataset.tabName === name);
@@ -1769,13 +1616,13 @@ function selectClipboardTab(name) {
     var cachedToken = clipboardTokenCache[name];
     if (cachedToken) headers['X-Tab-Token'] = cachedToken;
 
-    fetch('/clipboard?tab=' + encodeURIComponent(name), { headers: headers })
+    Promise.resolve(clipboardWrites.get(name)?.done)
+        .then(() => fetch('/clipboard?tab=' + encodeURIComponent(name), { headers: headers }))
         .then(function (r) {
             if (seq !== _tabSelectionSeq) return null; // stale response — a newer call supersedes this one
             if (r.status === 401) {
                 document.getElementById('shared-clipboard-textarea').value = '';
                 document.getElementById('clipboard-char-count').textContent = 'chars: 0';
-                clearClipboardImagePreview();
                 setClipboardEditable(false);
                 showTokenUnlockRow(name, function () { selectClipboardTab(name); });
                 return null;
@@ -1788,8 +1635,9 @@ function selectClipboardTab(name) {
             if (seq !== _tabSelectionSeq) return; // stale response
             hideTokenUnlockRow();
             setClipboardEditable(true);
-            document.getElementById('shared-clipboard-textarea').value = content;
-            document.getElementById('clipboard-char-count').textContent = 'chars: ' + content.length;
+            const draft = clipboardDrafts.get(name);
+            displayClipboardText(draft ? draft.text : content);
+            if (draft) setAutoSaveStatus('unsaved');
             var entry = clipboardTabsCache.find(function (t) { return t.name === name; });
             if (entry) {
                 updateClipboardMeta(entry);
@@ -1798,7 +1646,7 @@ function selectClipboardTab(name) {
             // Connect SSE stream for real-time updates from other clients
             connectClipboardSSE(name);
         })
-        .catch(function (err) { if (seq === _tabSelectionSeq) console.error('Error loading tab:', err); });
+        .catch(function (err) { if (seq === _tabSelectionSeq) showToast('Could not load tab. Try Refresh.', 'error'); });
 }
 
 function updateClipboardMeta(tab) {
@@ -1863,6 +1711,8 @@ function createClipboardTab() {
             if (!r.ok) return r.text().then(function (t) { throw new Error(t.trim()); });
             var generatedToken = r.headers.get('X-Generated-Token');
             hideNewTabInput();
+            leaveClipboardTab();
+            setAutoSaveStatus(_autoSaveEnabled ? 'idle' : 'off');
             currentClipboardTab = name;
             if (generatedToken) {
                 // Auto-generated: cache and reveal in modal
@@ -1873,7 +1723,6 @@ function createClipboardTab() {
             }
             document.getElementById('shared-clipboard-textarea').value = '';
             document.getElementById('clipboard-char-count').textContent = 'chars: 0';
-            clearClipboardImagePreview();
             setClipboardEditable(true);
             loadClipboardTabs(false);
             // Connect SSE for the newly created tab immediately.
@@ -1889,46 +1738,9 @@ function createClipboardTab() {
         .catch(function (err) { showToast(err.message, 'error'); });
 }
 
-function showDeleteConfirm(tabElement, tabName) {
-    if (tabElement.querySelector('.clipboard-tab-confirm')) {
-        cancelDeleteConfirm(tabElement);
-        return;
-    }
-    var closeBtn = tabElement.querySelector('.clipboard-tab-close');
-    if (closeBtn) closeBtn.style.display = 'none';
-
-    var confirm = document.createElement('span');
-    confirm.className = 'clipboard-tab-confirm';
-
-    var yes = document.createElement('button');
-    yes.className = 'clipboard-tab-confirm-yes';
-    yes.textContent = '\u2713';
-    yes.title = 'Confirm delete';
-    yes.onclick = (function (name) {
-        return function (e) { e.stopPropagation(); deleteClipboardTab(name); };
-    })(tabName);
-
-    var no = document.createElement('button');
-    no.className = 'clipboard-tab-confirm-no';
-    no.textContent = '\u2717';
-    no.title = 'Cancel';
-    no.onclick = (function (el) {
-        return function (e) { e.stopPropagation(); cancelDeleteConfirm(el); };
-    })(tabElement);
-
-    confirm.appendChild(yes);
-    confirm.appendChild(no);
-    tabElement.appendChild(confirm);
-}
-
-function cancelDeleteConfirm(tabElement) {
-    var confirm = tabElement.querySelector('.clipboard-tab-confirm');
-    if (confirm) confirm.remove();
-    var closeBtn = tabElement.querySelector('.clipboard-tab-close');
-    if (closeBtn) closeBtn.style.display = '';
-}
-
-function deleteClipboardTab(name) {
+async function deleteClipboardTab(name) {
+    if (name === currentClipboardTab) clearTimeout(_autoSaveTimer);
+    await clipboardWrites.get(name)?.done;
     var headers = {};
     var token = clipboardTokenCache[name];
     if (token) headers['X-Tab-Token'] = token;
@@ -1942,9 +1754,9 @@ function deleteClipboardTab(name) {
             if (!r.ok) return r.text().then(function (t) { throw new Error(t.trim()); });
             showToast('Tab "' + name + '" deleted');
             delete clipboardTokenCache[name];
-            if (currentClipboardTab === name) currentClipboardTab = 'default';
+            clipboardDrafts.delete(name);
+            if (currentClipboardTab === name) selectClipboardTab('default');
             loadClipboardTabs(false);
-            selectClipboardTab(currentClipboardTab);
         })
         .catch(function (err) { showToast(err.message, 'error'); });
 }
@@ -1969,7 +1781,6 @@ function refreshClipboardTab() {
     var btn = document.getElementById('refresh-clipboard-btn');
     var icon = btn ? btn.querySelector('i') : null;
     if (icon) icon.classList.add('spinning');
-    var prevSeq = _tabSelectionSeq;
     selectClipboardTab(currentClipboardTab);
     // Remove spinning class after a short delay to cover the fetch duration
     setTimeout(function () {
@@ -1989,6 +1800,7 @@ function showTokenUnlockRow(tabName, callback) {
 
 function hideTokenUnlockRow() {
     document.getElementById('token-unlock-row').style.display = 'none';
+    document.getElementById('token-unlock-input').value = '';
     _tokenUnlockCallback = null;
     _tokenUnlockTabName  = null;
 }
@@ -1999,13 +1811,15 @@ function submitTabToken() {
     var callback = _tokenUnlockCallback; // capture before hideTokenUnlockRow nulls it
     if (!token) { showToast('Please enter the token', 'error'); return; }
     clipboardTokenCache[tabName] = token;
-    currentClipboardTab = tabName;
     hideTokenUnlockRow();
     updateForgetTokenBtn();
     if (callback) callback();
 }
 
 function forgetTabToken() {
+    leaveClipboardTab();
+    clipboardDrafts.delete(currentClipboardTab);
+    setAutoSaveStatus('idle');
     delete clipboardTokenCache[currentClipboardTab];
     document.getElementById('shared-clipboard-textarea').value = '';
     document.getElementById('clipboard-char-count').textContent = 'chars: 0';
@@ -2026,30 +1840,18 @@ function updateForgetTokenBtn() {
 
 function showTokenRevealModal(token) {
     document.getElementById('token-reveal-value').textContent = token;
-    document.getElementById('tokenRevealModal').style.display = 'flex';
+    document.getElementById('tokenRevealModal').showModal();
 }
 
 function closeTokenRevealModal() {
-    document.getElementById('tokenRevealModal').style.display = 'none';
+    document.getElementById('tokenRevealModal').close();
+    document.getElementById('token-reveal-value').textContent = '';
     showToast('Tab "' + currentClipboardTab + '" created (protected)');
 }
 
 function copyGeneratedToken() {
     var token = document.getElementById('token-reveal-value').textContent;
-    navigator.clipboard.writeText(token)
-        .then(function () { showToast('Token copied to clipboard'); })
-        .catch(function () {
-            var ta = document.createElement('textarea');
-            ta.value = token;
-            ta.style.position = 'fixed';
-            ta.style.left = '-999999px';
-            document.body.appendChild(ta);
-            ta.focus();
-            ta.select();
-            document.execCommand('copy');
-            document.body.removeChild(ta);
-            showToast('Token copied to clipboard');
-        });
+    copyValue(token, 'Copy token');
 }
 
 // ── Toast notifications ───────────────────────────────────────────────────────
@@ -2072,14 +1874,11 @@ function showNewFolderModal() {
     document.getElementById('newFolderName').value = '';
     document.getElementById('newFolderError').style.display = 'none';
     document.getElementById('newFolderError').textContent = '';
-    document.getElementById('newFolderModal').style.display = 'flex';
-    document.body.style.overflow = 'hidden';
-    setTimeout(function () { document.getElementById('newFolderName').focus(); }, 100);
+    document.getElementById('newFolderModal').showModal();
 }
 
 function closeNewFolderModal() {
-    document.getElementById('newFolderModal').style.display = 'none';
-    document.body.style.overflow = 'auto';
+    document.getElementById('newFolderModal').close();
 }
 
 function createFolder() {
@@ -2119,47 +1918,11 @@ function createFolder() {
                 });
             }
             closeNewFolderModal();
-            window.location.reload();
+            refreshListing();
         })
         .catch(function (error) {
             errorEl.textContent = 'Network error: ' + escapeHtml(error.message);
             errorEl.style.display = 'block';
-        });
-}
-
-// ── Error modal (directory operations) ───────────────────────────────────────
-function showErrorModal(message) {
-    document.getElementById('errorModalMessage').textContent = message;
-    document.getElementById('errorModal').style.display = 'flex';
-    document.body.style.overflow = 'hidden';
-}
-
-function closeErrorModal() {
-    document.getElementById('errorModal').style.display = 'none';
-    document.body.style.overflow = 'auto';
-}
-
-function deleteFolder(encodedPath) {
-    if (!window.confirm("¿Estás seguro de que deseas eliminar este directorio y todo su contenido?")) {
-        return;
-    }
-    fetch('/delete/?path=' + encodeURIComponent(encodedPath))
-        .then(function (response) {
-            if (response.ok || response.redirected) {
-                window.location.reload();
-                return;
-            }
-            if (response.status === 403) {
-                return response.text().then(function (text) {
-                    showErrorModal(text.trim() || 'Cannot delete directory.');
-                });
-            }
-            return response.text().then(function (text) {
-                showErrorModal(text.trim() || 'An error occurred while deleting the folder.');
-            });
-        })
-        .catch(function (error) {
-            showErrorModal('Network error: ' + escapeHtml(error.message));
         });
 }
 
@@ -2175,23 +1938,13 @@ function toggleTreePanel() {
     var overlay = document.getElementById('treePanelOverlay');
     if (!overlay) return;
 
-    if (overlay.style.display === 'none' || overlay.style.display === '') {
-        overlay.style.display = 'block';
-        document.body.style.overflow = 'hidden';
-        if (!_treeLoaded) {
-            loadTreeRoot();
-        }
-    } else {
-        closeTreePanel();
-    }
+    if (overlay.open) return closeTreePanel();
+    overlay.showModal();
+    if (!_treeLoaded) loadTreeRoot();
 }
 
-/** Close and hide the tree panel. */
 function closeTreePanel() {
-    var overlay = document.getElementById('treePanelOverlay');
-    if (!overlay) return;
-    overlay.style.display = 'none';
-    document.body.style.overflow = 'auto';
+    document.getElementById('treePanelOverlay').close();
 }
 
 /**
@@ -2263,8 +2016,9 @@ function renderTreeNode(node, parentEl, isRoot) {
     if (node.hasChildren || (node.children && node.children.length > 0)) {
         toggleEl = document.createElement('button');
         toggleEl.className = 'tree-toggle';
-        toggleEl.innerHTML = '&#9658;'; // ▶
+        toggleEl.innerHTML = '<i class="icon icon-right"></i>'; // ▶
         toggleEl.title = 'Expand / Collapse';
+        toggleEl.setAttribute('aria-expanded', 'false');
     } else {
         var spacer = document.createElement('span');
         spacer.className = 'tree-toggle-spacer';
@@ -2273,12 +2027,12 @@ function renderTreeNode(node, parentEl, isRoot) {
 
     // Folder icon
     var iconEl = document.createElement('i');
-    iconEl.className = 'fa fa-folder tree-icon';
+    iconEl.className = 'icon icon-folder tree-icon';
 
     // Label (click = navigate)
-    var labelEl = document.createElement('span');
+    var labelEl = document.createElement('button');
     labelEl.className = 'tree-label';
-    labelEl.textContent = node.name;
+    labelEl.textContent = node.path ? node.name : 'Home';
     labelEl.title = node.name;
     if (node.path !== undefined) {
         (function (encodedPath) {
@@ -2309,12 +2063,13 @@ function renderTreeNode(node, parentEl, isRoot) {
                 if (isOpen) {
                     ce.classList.remove('expanded');
                     te.classList.remove('open');
-                    te.innerHTML = '&#9658;';
-                    iconEl.className = 'fa fa-folder tree-icon';
+                    te.setAttribute('aria-expanded', 'false');
+                    te.innerHTML = '<i class="icon icon-right"></i>';
+                    iconEl.className = 'icon icon-folder tree-icon';
                 } else {
                     // Lazy-load children if not yet done
                     if (!populated && nodePath !== '') {
-                        ce.innerHTML = '<div class="tree-loading-inline"><i class="fa fa-spinner"></i> Loading…</div>';
+                        ce.innerHTML = '<div class="tree-loading-inline"><i class="icon icon-spinner"></i> Loading…</div>';
                         loadTreeChildren(nodePath, ce, function () {
                             childrenPopulated = true;
                             populated = true;
@@ -2322,8 +2077,9 @@ function renderTreeNode(node, parentEl, isRoot) {
                     }
                     ce.classList.add('expanded');
                     te.classList.add('open');
-                    te.innerHTML = '&#9660;';
-                    iconEl.className = 'fa fa-folder-open tree-icon';
+                    te.setAttribute('aria-expanded', 'true');
+                    te.innerHTML = '<i class="icon icon-down"></i>';
+                    iconEl.className = 'icon icon-folder-open tree-icon';
                 }
             });
         })(toggleEl, childrenEl, node.path, childrenPopulated);
@@ -2420,10 +2176,11 @@ function collapseAllTree() {
     });
     container.querySelectorAll('.tree-toggle.open').forEach(function (btn) {
         btn.classList.remove('open');
-        btn.innerHTML = '&#9658;';
+        btn.setAttribute('aria-expanded','false');
+        btn.innerHTML = '<i class="icon icon-right"></i>';
     });
-    container.querySelectorAll('.fa-folder-open').forEach(function (icon) {
-        icon.className = 'fa fa-folder tree-icon';
+    container.querySelectorAll('.icon-folder-open').forEach(function (icon) {
+        icon.className = 'icon icon-folder tree-icon';
     });
 }
 
@@ -2447,31 +2204,16 @@ function toggleTheme() {
     var next = current === 'dark' ? 'light' : 'dark';
     html.setAttribute('data-theme', next);
     localStorage.setItem('upgopher_theme', next);
+    document.getElementById('theme-choice').value = next;
     updateThemeIcon(next);
 }
 
 function updateThemeIcon(theme) {
     var icon = document.getElementById('themeIcon');
     if (icon) {
-        icon.className = theme === 'dark' ? 'fa fa-sun-o' : 'fa fa-moon-o';
+        icon.className = theme === 'dark' ? 'icon icon-sun-o' : 'icon icon-moon-o';
     }
 }
-
-// Apply saved theme on load
-(function() {
-    var saved = localStorage.getItem('upgopher_theme');
-    // ponytail: por defecto modo claro, ignorando prefers-color-scheme si se solicita así
-    if (!saved) {
-        saved = 'light';
-    }
-    if (saved === 'dark') {
-        document.documentElement.setAttribute('data-theme', 'dark');
-        // Icon update is deferred to ensure DOM is ready, though this script runs at the end
-        document.addEventListener("DOMContentLoaded", function() {
-            updateThemeIcon('dark');
-        });
-    }
-})();
 
 // Download buttons also support the application-layer encrypted transport.
 function downloadFile(url) {

@@ -22,20 +22,28 @@
   </picture>
 </p>
 
-## New in v1.22.0 · Scan, send and receive
+<p align="center">
+  <a href="#interface-preview">View screenshots</a> ·
+  <a href="#start-sharing-in-three-steps">Get started</a> ·
+  <a href="https://wanetty.github.io/upgopher/">Visit the website</a>
+</p>
 
-Scan the terminal QR code to connect a phone. Share one file for one download,
-or collect uploads without showing anyone the contents of your folder.
+## New in v1.23.0 · File actions and clipboard fixes
+
+Open the menu beside a file to rename, move, copy or share it. On a phone,
+the same actions open at the bottom of the screen. Clipboard edits stay with
+their original tab when you switch quickly or receive an update from another device.
 
 ```bash
 upgopher report.pdf -once -expire 10m
 upgopher -drop -dir ./incoming -expire 30m
 ```
 
-The browser now includes per-file retries, duplicate handling, temporary links,
-rename, move, copy and SHA-256 checks. All interface assets work offline.
+Open a file by name to preview supported text files or download other formats.
+Use **More actions** (⋯) beside an item or right-click its row to manage it.
+All interface assets work offline.
 
-[What's new](.github/release-notes/v1.22.0.md) · [All 23 flags](#command-line-options) · [Encrypted transfers](https://wanetty.github.io/upgopher/security.html#transfers)
+[What's new](.github/release-notes/v1.23.0.md) · [All 23 flags](#command-line-options) · [Encrypted transfers](https://wanetty.github.io/upgopher/security.html#transfers)
 
 ## Start sharing in three steps
 
@@ -52,6 +60,18 @@ upgopher -dir ./shared
 Upgopher binds to all interfaces by default. Use Basic Auth, a trusted local
 network, a VPN, or a properly configured reverse proxy before exposing it beyond
 your machine.
+
+## Interface preview
+
+Choose a screenshot to see it at full size.
+
+| File actions | Uploads | Files on mobile |
+| :---: | :---: | :---: |
+| <a href="./docs/assets/actions.png"><img width="410" alt="File menu with preview, search, sharing, rename, move and copy options" src="./docs/assets/actions.png"></a> | <a href="./docs/assets/picker.png"><img width="410" alt="Upload panel with file and folder pickers and a drop zone" src="./docs/assets/picker.png"></a> | <a href="./docs/assets/mobile.png"><img width="138" alt="Phone view with file names, sizes and direct download buttons" src="./docs/assets/mobile.png"></a> |
+
+| Folder navigation | Shared clipboard | Mobile actions |
+| :---: | :---: | :---: |
+| <a href="./docs/assets/directory-tree.png"><img width="410" alt="Expanded folder tree beside the file list" src="./docs/assets/directory-tree.png"></a> | <a href="./docs/assets/clipboard.png"><img width="410" alt="Clipboard editor with tabs, history and automatic saving" src="./docs/assets/clipboard.png"></a> | <a href="./docs/assets/mobile-actions.png"><img width="138" alt="Bottom sheet of file actions on a phone with encrypted transfers enabled" src="./docs/assets/mobile-actions.png"></a> |
 
 ## Quick sharing
 
@@ -77,16 +97,23 @@ upgopher -clipboard-history -clipboard-ttl 15m
   from the beginning. On duplicate names, choose Skip, Keep both or Replace.
   Set `-on-conflict skip|rename|overwrite` to enforce one policy. Legacy uploads
   without a policy still replace files. Upload size limits apply per request.
-- Select one row to inspect properties, calculate SHA-256, copy, move or
-  rename. Enter the complete destination relative to the shared directory,
-  including the new name. The parent must exist and the destination must be
-  unused. Folder copies include their contents.
-- **Temporary link** accepts a lifetime of 1–10080 minutes and 1–10000 downloads.
+- Use **Upload** to choose files or a folder, or drop them into Files.
+  **Browse** opens the directory tree. **Preferences** contains the theme,
+  hidden files setting and terminal upload example when available.
+- Use checkboxes to build a ZIP selection across directories. **Clear selection**
+  resets the entire selection. Row actions always target the named item only.
+- **More actions** opens properties, sharing options and SHA-256 checks.
+  **Rename** keeps the parent folder. **Move to…** and **Copy to…** let you
+  browse existing folders or type a folder path relative to Home. Choose an
+  unused destination name. Folder copies include their contents.
+- **Create temporary link** accepts a lifetime of 1–10080 minutes and 1–10000 downloads.
   Links retain the server's authentication, expire on restart and count
   successful server writes (encrypted transfers count at staging). Expiration
   only limits that URL. Anyone with file manager access can still browse the
   original file. ZIP downloads stream directly to the response, with encrypted
   responses still using the existing staging area.
+- **Clipboard** keeps unsaved edits in memory per tab when auto-save is off.
+  Save before reloading, leaving the page or locking a protected tab.
 - **History** retains the last ten previous nonempty text values per tab in
   memory when enabled. The optional TTL runs from the last text write and
   clears current and previous text while preserving tab protection. It does
@@ -98,7 +125,7 @@ upgopher -clipboard-history -clipboard-ttl 15m
 | --- | --- |
 | Homebrew | `brew install --cask wanetty/tap/upgopher` |
 | Scoop | `scoop bucket add wanetty https://github.com/wanetty/scoop-bucket` then `scoop install upgopher` |
-| Docker | `docker run --rm -p 9090:9090 -v "$PWD:/data" wanetty/upgopher:1.22.0` |
+| Docker | `docker run --rm -p 9090:9090 -v "$PWD:/data" wanetty/upgopher:1.23.0` |
 | Go | `go install github.com/wanetty/upgopher@latest` |
 | Binary | Download the archive for your OS from [GitHub Releases](https://github.com/wanetty/upgopher/releases/latest) and verify it with `checksums.txt` |
 

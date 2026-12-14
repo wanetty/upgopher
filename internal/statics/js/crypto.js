@@ -166,8 +166,8 @@
     window.UpgopherCrypto = {
         fetch: encryptedFetch, download: download,
         async showFingerprint() {
-            try { const info = await serverKey(); alert('Server SHA-256 fingerprint:\n' + info.fingerprint + '\n\nCompare it through a trusted channel. A modified page can falsify this check.'); }
-            catch (error) { alert(error.message); }
+            try { const info = await serverKey(); showValue('Server SHA-256 fingerprint', 'Compare it through a trusted channel. A modified page can falsify this check.', info.fingerprint); }
+            catch (error) { showToast(error.message, 'error'); }
         },
         async upload(form, url) {
             const controller = new AbortController();
@@ -182,7 +182,7 @@
                 await response.text(); // Drain and dispose the encrypted response.
                 updateUploadProgress(uploadTotalSize, uploadTotalSize, 100);
                 setTimeout(function () { window.location.reload(); }, 500);
-            } catch (error) { hideUploadProgress(); alert(error.name === 'AbortError' ? 'Upload cancelled.' : error.message); }
+            } catch (error) { hideUploadProgress(); showToast(error.name === 'AbortError' ? 'Upload cancelled.' : error.message, 'error'); }
             finally { cancel.remove(); }
         }
     };

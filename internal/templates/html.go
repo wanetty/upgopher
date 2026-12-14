@@ -32,101 +32,49 @@ func IsTextFile(fileName string) bool {
 	return textExtensions[ext]
 }
 
-// CreateFolderRow generates HTML for a folder row in the file listing
+// CreateFolderRow generates a navigable folder with contextual actions.
 func CreateFolderRow(file fs.DirEntry, currentPath string, fileInfo os.FileInfo, readOnly bool) string {
-	encodedPath := CreateEncodedPath(currentPath, file.Name())
-	escapedencodedFilePath := html.EscapeString(encodedPath)
-
-	escapedFolderName := html.EscapeString(file.Name())
-	folderLink := fmt.Sprintf(`<a href="/?path=%s">%s</a>`, escapedencodedFilePath, escapedFolderName)
-	lastModified := fileInfo.ModTime().Format("2006-01-02 15:04:05")
-
-	deleteBtn := ""
-	if !readOnly {
-		deleteBtn = fmt.Sprintf(`<button class="action-btn delete" title="Delete folder and contents" onclick="deleteFolder('%s')"><i class="fa fa-trash"></i></button>`, escapedencodedFilePath)
-	}
-
-	return fmt.Sprintf(`
-		<tr>
-			<td class="col-checkbox"><input type="checkbox" class="file-select-checkbox" data-path="%s" onchange="onCheckboxChange(this)"></td>
-			<td>%s</td>
-			<td>%s</td>
-			<td>-</td>
-			<td>%s</td>
-			<td>-</td>
-			<td>
-				<div class="action-buttons">
-					%s
-				</div>
-			</td>
-		</tr>
-	`, escapedencodedFilePath, folderLink, fileInfo.Mode(), lastModified, deleteBtn)
+	return itemRow(CreateEncodedPath(currentPath, file.Name()), fileInfo, readOnly, "-", "-")
 }
 
-// CreateFileRow generates HTML for a file row in the file listing
+// CreateFileRow generates a file with a direct download control.
 func CreateFileRow(file fs.DirEntry, currentPath string, fileInfo os.FileInfo, customPaths map[string]string, readOnly bool, formatFileSize func(int64) (float64, string)) string {
-	encodedFilePath := CreateEncodedPath(currentPath, file.Name())
-
-	escapedFileName := html.EscapeString(file.Name())
-	escapedencodedFilePath := html.EscapeString(encodedFilePath)
-
-	decodedPath, _ := base64.StdEncoding.DecodeString(currentPath)
-
-	// Search custom path for this file
-	customPathDisplay := "-"
-	filePath := filepath.Join(string(decodedPath), file.Name())
-	customPath, exists := customPaths[filePath]
-	if exists {
-		customPathDisplay = html.EscapeString(customPath)
+	parent, _ := base64.StdEncoding.DecodeString(currentPath)
+	alias := customPaths[filepath.Join(string(parent), file.Name())]
+	if alias == "" {
+		alias = "-"
 	}
-
-	isReadableFile := IsTextFile(file.Name())
-
-	// Use action-buttons and appropriate button styles
-	downloadLink := fmt.Sprintf(`<button class="action-btn download" title="Download" onclick="downloadFile('/download/?path=%s')"><i class="fa fa-download"></i></button>`, url.QueryEscape(encodedFilePath))
-	copyURLButton := fmt.Sprintf(`<button class="action-btn link" title="Copy URL" onclick="copyToClipboard('%s', '%s')"><i class="fa fa-link"></i></button>`, currentPath, escapedFileName)
-	customPathButton := fmt.Sprintf(`<button class="action-btn edit" title="Create Custom Path" onclick="showCustomPathForm('%s', '%s')"><i class="fa fa-magic"></i></button>`, escapedFileName, currentPath)
-
-	// Delete button only shown when not in readonly mode
-	deleteLink := ""
-	if !readOnly {
-		deleteLink = fmt.Sprintf(`<button class="action-btn delete" title="Delete" onclick="window.location.href='/delete/?path=%s'"><i class="fa fa-trash"></i></button>`, escapedencodedFilePath)
+	size, unit := formatFileSize(fileInfo.Size())
+	display := fmt.Sprintf("%.2f %s", size, strings.Replace(unit, "Bytes", "B", 1))
+	if unit == "bytes" {
+		display = fmt.Sprintf("%d B", fileInfo.Size())
 	}
+	return itemRow(CreateEncodedPath(currentPath, file.Name()), fileInfo, readOnly, display, html.EscapeString(alias))
+}
 
-	// Search and view buttons only for readable text files
-	searchButton := ""
-	viewButton := ""
-	if isReadableFile {
-		searchButton = fmt.Sprintf(`<button class="action-btn search" title="Search in File" onclick="showSearchModal('%s', '%s')"><i class="fa fa-search"></i></button>`, escapedencodedFilePath, escapedFileName)
-		viewButton = fmt.Sprintf(`<button class="action-btn view" title="View File" onclick="openFileViewer('%s', '%s')"><i class="fa fa-eye"></i></button>`, escapedencodedFilePath, escapedFileName)
+func itemRow(path string, info os.FileInfo, readOnly bool, size, alias string) string {
+	name := html.EscapeString(info.Name())
+	kind, meta := "file", size
+	label := `<button class="item-name" data-action="open"><i class="icon icon-file-o"></i><span>` + name + `</span></button>`
+	download := `<button data-action="download" title="Download" aria-label="Download ` + name + `"><i class="icon icon-download"></i></button>`
+	if info.IsDir() {
+		kind, meta = "folder", "Folder"
+		label = `<a class="item-name" href="/?path=` + url.QueryEscape(path) + `"><i class="icon icon-folder"></i><span>` + name + `</span></a>`
+		download = ""
 	}
-
-	fileSize, units := formatFileSize(fileInfo.Size())
-	lastModified := fileInfo.ModTime().Format("2006-01-02 15:04:05")
-
-	return fmt.Sprintf(`
-		<tr>
-			<td class="col-checkbox"><input type="checkbox" class="file-select-checkbox" data-path="%s" onchange="onCheckboxChange(this)"></td>
-			<td>%s</td>
-			<td>%s</td>
-			<td>%.2f %s</td>
-			<td>%s</td>
-			<td>%s</td>
-			<td>
-				<div class="action-buttons">
-					%s%s%s%s%s%s
-				</div>
-			</td>
-		</tr>
-	`, escapedencodedFilePath, escapedFileName, fileInfo.Mode(), fileSize, units, lastModified, customPathDisplay,
-		downloadLink, copyURLButton, customPathButton, viewButton, searchButton, deleteLink)
+	return fmt.Sprintf(`<tr data-kind="%s" data-name="%s" data-writable="%t" data-preview="%t" data-bytes="%d">
+        <td class="col-checkbox"><label><input type="checkbox" class="file-select-checkbox" aria-label="Select %s" data-path="%s"></label></td>
+        <td>%s<small>%s · %s</small></td>
+        <td>%s</td><td>%s</td><td>%s</td><td>%s</td>
+        <td><div class="row-tools">%s<button data-action="more" aria-label="Actions for %s" title="More actions" aria-haspopup="dialog"><i class="icon icon-more"></i></button></div></td>
+    </tr>`, kind, name, !readOnly, !info.IsDir() && IsTextFile(info.Name()), info.Size(), name, path, label, meta, info.ModTime().Format("02 Jan 2006"), info.Mode(), size, info.ModTime().Format("2006-01-02 15:04"), alias, download, name)
 }
 
 // CreateZipButton generates HTML for the zip download button
 func CreateZipButton(currentPath string) string {
+	target := "/zip"
 	if currentPath != "" {
-		return `<button class="btn" onclick="downloadFile('/zip?path=` + url.QueryEscape(currentPath) + `')"><i class="fa fa-download"></i> Download Zip</button>`
-	} else {
-		return `<button class="btn" onclick="downloadFile('/zip')"><i class="fa fa-download"></i> Download Zip</button>`
+		target += "?path=" + url.QueryEscape(currentPath)
 	}
+	return `<button class="secondary" aria-label="Download folder as ZIP" title="Download folder as ZIP" onclick="downloadFile('` + target + `')"><i class="icon icon-download"></i><span>Download ZIP</span></button>`
 }

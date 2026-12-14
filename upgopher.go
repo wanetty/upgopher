@@ -36,7 +36,7 @@ var favicon embed.FS
 var logo embed.FS
 
 var quiet bool = false
-var version = "1.22.0"
+var version = "1.23.0"
 var showHiddenFiles bool = false
 var disableHiddenFiles bool = false
 var readOnly bool = false

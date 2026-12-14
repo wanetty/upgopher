@@ -41,12 +41,14 @@
         <pre><code>upgopher -dir ./shared -port 8080</code></pre>
         <p><code>-dir</code> selects the shared directory and defaults to <code>./uploads</code>. The directory is created when it does not exist. <code>-port</code> defaults to <code>9090</code>, or <code>443</code> when <code>-ssl</code> is explicitly enabled without a custom port.</p>
 
+        <p>Use <strong>Upload</strong> to pick files or a folder, or drag them onto the file list. Select checkboxes across folders for a combined ZIP. The selection bar shows the total and lets you clear all selections.</p>
+        <p>Choose <strong>Rename</strong> in a row’s menu to change its name in place. For <strong>Move to…</strong> or <strong>Copy to…</strong>, browse to the destination or enter a folder path relative to Home. Enter the file or folder name separately.</p>
         <h3 id="sharing">One file or an upload inbox</h3>
         <pre><code>upgopher report.pdf -once -expire 10m
 upgopher -drop -dir ./incoming -expire 30m</code></pre>
         <p>Run one command at a time. A file replaces <code>-dir</code>. One-shot mode closes after a full server write. Use HTTPS for one-shot transfers. The separate <code>-encrypt-transfers</code> option cannot be combined with <code>-once</code>.</p>
         <p>Drop mode accepts uploads without showing a file list and keeps both copies on conflicts. Use a writable directory. In the regular manager, choose Skip, Keep both or Replace. A server policy overrides this choice. Retry restarts only the affected file.</p>
-        <p>For a temporary link, select a file and choose <strong>Temporary link</strong>. Set a lifetime of 1–10,080 minutes and a limit of 1–10,000 downloads. <a href="security.html#data">Learn what expires</a>.</p>
+        <p>Open <strong>More actions</strong> (⋯) beside a file or right-click its row. Choose <strong>Create temporary link</strong>. Set a lifetime of 1–10,080 minutes and a limit of 1–10,000 downloads. <a href="security.html#data">Learn what expires</a>.</p>
 
         <h2 id="access">Access controls</h2>
         <h3>Basic Auth</h3>
@@ -57,7 +59,7 @@ upgopher -drop -dir ./incoming -expire 30m</code></pre>
         <p>Disables uploads, file and directory deletion, and directory creation through the application while retaining browsing and downloads.</p>
         <h3>Hidden files</h3>
         <pre><code>upgopher -disable-hidden-files</code></pre>
-        <p>Removes the UI control for showing hidden files and keeps them out of listings.</p>
+        <p>Removes the Show hidden files control from Preferences and keeps them out of listings.</p>
 
         <h2 id="tls">HTTPS</h2>
         <h3>Self-signed certificate</h3>

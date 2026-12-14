@@ -3,7 +3,7 @@
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>File Manager</title>
+        <title>Upgopher · Files</title>
 
         <style>
             {{ .CSS }}
@@ -11,27 +11,36 @@
         </style>
     </head>
     <body>
-        <button id="themeToggle" class="theme-toggle" onclick="toggleTheme()" title="Toggle dark/light mode">
-            <i class="fa fa-moon-o" id="themeIcon"></i>
-        </button>
         <div class="container">
+            <header class="brand">
+                <strong><img src="/static/logopher.webp" alt="">Upgopher</strong>
+                <a href="/connect" target="_blank" rel="noopener" title="Connect device" aria-label="Connect device"><i class="icon icon-qr"></i><span>Connect device</span></a>
+                <button id="themeToggle" onclick="toggleTheme()" title="Switch theme" aria-label="Switch theme"><i class="icon icon-moon-o" id="themeIcon"></i></button>
+                <button onclick="document.getElementById('preferences').showModal()" title="Preferences" aria-label="Preferences"><i class="icon icon-settings"></i></button>
+            </header>
+            <dialog id="preferences" aria-label="Preferences">
+                <h2>Preferences</h2>
+                <label>Theme <select id="theme-choice"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+                <label style="{{ .HiddenDisplay }}"><input type="checkbox" id="showAlertCheckbox"> Show hidden files</label>
+                {{ if and (not .ReadOnlyMode) (not .EncryptTransfers) }}
+                <details><summary>Upload from terminal</summary><code id="terminal-example"></code></details>
+                {{ end }}
+                <form method="dialog"><button class="primary">Done</button></form>
+            </dialog>
             {{ if .EncryptTransfers }}
-            <div class="code-box transfer-notice" role="status"><strong>Encrypted transfers</strong><p>Protects file content against passive tunnel observers. A modified page or JavaScript can break this protection.</p><button class="btn btn-secondary" type="button" onclick="UpgopherCrypto.showFingerprint()">Server fingerprint</button><div id="crypto-status"></div></div>
+            <details class="transfer-notice"><summary>Encrypted transfers</summary><p>Protects file content against passive tunnel observers. A modified page or JavaScript can break this protection.</p><button class="secondary" onclick="UpgopherCrypto.showFingerprint()">Server fingerprint</button></details>
+            <div id="crypto-status" role="status"></div>
             {{ end }}
-            <div>
-                <img class="center" src="/static/logopher.webp" alt="Logo">
-            </div>
-
             <!-- Tab Navigation -->
             <div class="tabs">
-                <button class="tab-link active" onclick="openTab(event, 'files-tab')">
-                    <i class="fa fa-file-o"></i> Files
+                <button aria-pressed="true" class="tab-link active" onclick="openTab(event, 'files-tab')">
+                    <i class="icon icon-file-o"></i> Files
                 </button>
-                <button class="tab-link" onclick="openTab(event, 'clipboard-tab')">
-                    <i class="fa fa-clipboard"></i> Shared Clipboard
+                <button aria-pressed="false" class="tab-link" onclick="openTab(event, 'clipboard-tab')">
+                    <i class="icon icon-clipboard"></i> Clipboard
                 </button>
-                <button class="tab-link" onclick="openTab(event, 'images-tab')">
-                    <i class="fa fa-picture-o"></i> Shared Images
+                <button aria-pressed="false" class="tab-link" onclick="openTab(event, 'images-tab')">
+                    <i class="icon icon-picture-o"></i> Images
                 </button>
             </div>
 
@@ -40,97 +49,47 @@
                 <!-- Hidden input exposing the current encoded path to JavaScript -->
                 <input type="hidden" id="current-path-value" value="{{ .CurrentPath }}">
 
-                <div class="item-tools">
-                    <a href="/connect" target="_blank" rel="noopener">Connect device</a>
-                    <button onclick="manage('info')">Properties</button>
-                    <button onclick="manage('hash')">SHA-256</button>
-                    <button onclick="manage('share')">Temporary link</button>
-                    {{ if not .ReadOnlyMode }}
-                    <button onclick="manage('move')">Move / Rename</button>
-                    <button onclick="manage('copy')">Copy</button>
-                    {{ end }}
-                </div>
-                <!-- Breadcrumb Navigation -->
                 <nav id="breadcrumb-bar" aria-label="Directory path"></nav>
-
-                <div>
-                    <table class="styled-table">
-                        <thead>
-                            <tr>
-                                <th class="col-checkbox"><input type="checkbox" id="selectAllCheckbox" onchange="selectAll(this.checked)" title="Select all items"></th>
-                                <th onclick="sortTable(1)">Name <i id="name-icon" class="fa"></i></th>
-                                <th>Permissions</th>
-                                <th onclick="sortTable(3, 'number')">Size <i id="size-icon" class="fa"></i></th>
-                                <th onclick="sortTable(4)">Last Modified <i id="modified-icon" class="fa"></i></th>
-                                <th onclick="sortTable(5)">Custom Path <i id="custom-path-icon" class="fa"></i></th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody id="fileTableBody">
-                            {{ .Table }}
-                        </tbody>
-                        <tfoot>
-                            <tr>
-                                <td colspan="7">
-                                    <div style="{{ .HiddenDisplay }} justify-content: space-between; align-items: center;">
-                                        <label class="checkbox-container" for="showAlertCheckbox">
-                                            Show Hidden Files
-                                            <input type="checkbox" id="showAlertCheckbox">
-                                            <span class="checkmark"></span>
-                                        </label>
-                                        <div id="additional-footer-options"></div>
-                                    </div>
-                                </td>
-                            </tr>
-                        </tfoot>
-                    </table>
+                <div class="toolbar">
+                    {{ if .ReadOnlyMode }}<strong>Read only</strong>{{ else }}
+                    <button class="primary" id="upload-toggle" aria-controls="upload-panel" aria-expanded="false"><i class="icon icon-cloud-upload"></i>Upload</button>
+                    <button class="secondary" onclick="showNewFolderModal()"><i class="icon icon-plus"></i>New folder</button>
+                    {{ end }}
+                    <button id="treeBrowseBtn" class="secondary" onclick="toggleTreePanel()" aria-label="Browse folders" title="Browse folders"><i class="icon icon-sitemap"></i><span>Browse</span></button>
+                    {{ .DownloadButton }}
                 </div>
-
-                {{ if and (not .ReadOnlyMode) (not .EncryptTransfers) }}
-                <div class="code-box">
-                    <div><span class="line-number">1</span>curl -X POST -F "file=@[/path/to/file]" http://[SERVER]:[PORT]/</div>
-                </div>
-                {{ else if .ReadOnlyMode }}
-                <div class="code-box" style="background-color: #fff3cd; border-color: #ffc107;">
-                    <div><span class="line-number">!</span><strong>READONLY MODE:</strong> File uploads and deletions are disabled</div>
-                </div>
-                {{ end }}
-
                 {{ if not .ReadOnlyMode }}
-                <div id="drop_zone" ondrop="dropHandler(event);" ondragover="dragOverHandler(event);">
-                    <h1>Upload Files</h1>
-                    <p>Drag and drop files or folders here, or use the form below</p>
-                </div>
+                <div id="upload-panel" hidden>
+                    <div id="drop_zone" ondrop="dropHandler(event);" ondragover="dragOverHandler(event);">
+                        <h1>Upload Files</h1>
+                        <p>Drag and drop files or folders here, or use the form below</p>
+                    </div>
 
-                <!-- Upload + New Folder unified toolbar -->
-                <div class="upload-actions-row">
-                    <form method="POST" class="upload-form" enctype="multipart/form-data" id="upload-form">
-                        <div class="file-input-wrapper">
-                            <input type="file" name="file" id="file-upload" multiple>
-                            <label for="file-upload" class="file-input-label">
-                                <i class="fa fa-file-o"></i> Choose Files
-                            </label>
-                        </div>
-                        <div class="file-input-wrapper">
-                            <input type="file" name="file" id="folder-upload" webkitdirectory multiple>
-                            <label for="folder-upload" class="file-input-label">
-                                <i class="fa fa-folder-o"></i> Choose Folder
-                            </label>
-                        </div>
-                        <span id="file-name" class="file-name"></span>
-                        <input type="submit" class="btn btn-upload" value="Upload" id="upload-btn">
-                    </form>
-                    <span class="upload-actions-divider"></span>
-                    <button class="btn btn-secondary btn-new-folder" onclick="showNewFolderModal()">
-                        <i class="fa fa-folder"></i> New Folder
-                    </button>
+                    <!-- File and folder pickers -->
+                    <div class="upload-actions-row">
+                        <form method="POST" class="upload-form" enctype="multipart/form-data" id="upload-form">
+                            <div class="file-input-wrapper">
+                                <input type="file" name="file" id="file-upload" multiple>
+                                <label for="file-upload" class="file-input-label">
+                                    <i class="icon icon-file-o"></i> Choose Files
+                                </label>
+                            </div>
+                            <div class="file-input-wrapper">
+                                <input type="file" name="file" id="folder-upload" webkitdirectory multiple>
+                                <label for="folder-upload" class="file-input-label">
+                                    <i class="icon icon-folder-o"></i> Choose Folder
+                                </label>
+                            </div>
+                            <span id="file-name" class="file-name"></span>
+                            <input type="submit" class="btn btn-upload" value="Upload" id="upload-btn">
+                        </form>
+                    </div>
                 </div>
-
                 <ul id="transfer-list" aria-live="polite"></ul>
                 <dialog id="conflict-dialog"><form method="dialog">
                     <h3>File already exists</h3><strong></strong>
                     <p><label><input type="checkbox"> Apply to remaining conflicts</label></p>
-                    <button value="skip">Skip</button><button value="rename">Keep both</button><button value="overwrite">Replace</button>
+                    <button value="skip">Skip</button><button class="primary" value="rename">Keep both</button><button class="danger" value="overwrite">Replace</button>
                 </form></dialog>
                 <!-- Progress Bar Container -->
                 <div id="upload-progress-container" class="progress-container" style="display: none;">
@@ -148,16 +107,29 @@
                 </div>
                 {{ end }}
 
-                <div class="footer-buttons">
-                    <div class="footer-btn-group footer-btn-group--actions">
-                        {{ .DownloadButton }}
-                        <button id="downloadSelectedBtn" class="btn btn-download-selected" onclick="downloadSelected()">
-                            <i class="fa fa-download"></i> Download Selected (0)
-                        </button>
-                        <button id="treeBrowseBtn" class="btn btn-secondary" onclick="toggleTreePanel()">
-                            <i class="fa fa-sitemap"></i> Browse Folders
-                        </button>
-                    </div>
+                <div id="selection" hidden>
+                    <strong aria-live="polite"></strong>
+                    <button class="primary" id="downloadSelectedBtn" onclick="downloadSelected()">Download ZIP</button>
+                    <button class="secondary" onclick="setSelectedFiles([]); initCheckboxes()">Clear selection</button>
+                </div>
+                <div>
+                    <table class="styled-table">
+                        <thead>
+                            <tr>
+                                <th class="col-checkbox"><label><input type="checkbox" id="selectAllCheckbox" onchange="selectAll(this.checked)" aria-label="Select all items" title="Select all items"></label></th>
+                                <th tabindex="0" onclick="sortTable(1)">Name <i id="name-icon" class="icon"></i></th>
+                                <th>Permissions</th>
+                                <th tabindex="0" onclick="sortTable(3, 'number')">Size <i id="size-icon" class="icon"></i></th>
+                                <th tabindex="0" onclick="sortTable(4)">Last Modified <i id="modified-icon" class="icon"></i></th>
+                                <th tabindex="0" onclick="sortTable(5)">Custom Path <i id="custom-path-icon" class="icon"></i></th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="fileTableBody">
+                            {{ .Table }}
+                        </tbody>
+                    </table>
+                    <div id="folder-summary" role="status"></div>
                 </div>
             </div>
 
@@ -165,7 +137,7 @@
             <div id="clipboard-tab" class="tab-content">
                 <div id="shared-clipboard-container">
                     <div class="clipboard-header">
-                        <i class="fa fa-clipboard"></i>
+                        <i class="icon icon-clipboard"></i>
                         <h2>Shared Clipboard</h2>
                     </div>
 
@@ -173,58 +145,59 @@
                     <div class="clipboard-tabs-bar">
                         <div id="clipboard-tabs-list"></div>
                         <button class="clipboard-tab-add" onclick="showNewTabInput()" title="New tab">
-                            <i class="fa fa-plus"></i>
+                            <i class="icon icon-plus"></i>
                         </button>
+                        <button type="button" onclick="showHistory()">History</button>
                     </div>
 
                     <!-- New tab input row (hidden by default) -->
                     <div id="new-tab-input-row" style="display:none;">
                         <input type="text" id="new-tab-name" placeholder="Tab name (max 50 chars)" maxlength="50">
                         <label class="token-protect-label" title="Protect this tab with a token" id="new-tab-protect-label">
-                            <input type="checkbox" id="new-tab-protect" onchange="toggleCustomTokenInput(this.checked)">
-                            <i class="fa fa-lock"></i>
+                            <input type="checkbox" id="new-tab-protect" aria-label="Protect tab" onchange="toggleCustomTokenInput(this.checked)">
+                            <i class="icon icon-lock"></i>
                         </label>
                         <input type="password" id="new-tab-custom-token" placeholder="Custom password (or leave empty to auto-generate)" style="display:none; flex:1;" autocomplete="new-password">
-                        <button class="btn btn-sm" onclick="createClipboardTab()"><i class="fa fa-check"></i></button>
-                        <button class="btn btn-secondary btn-sm" onclick="hideNewTabInput()"><i class="fa fa-times"></i></button>
+                        <button class="btn btn-sm" aria-label="Create tab" onclick="createClipboardTab()"><i class="icon icon-check"></i></button>
+                        <button class="btn btn-secondary btn-sm" aria-label="Cancel" onclick="hideNewTabInput()"><i class="icon icon-times"></i></button>
                     </div>
 
                     <!-- Token unlock row (shown when selecting a protected tab without cached token) -->
                     <div id="token-unlock-row" class="token-unlock-row" style="display:none;">
-                        <i class="fa fa-lock"></i>
+                        <i class="icon icon-lock"></i>
                         <span>Protected tab — enter token to unlock:</span>
                         <input type="password" id="token-unlock-input" placeholder="Paste token here">
-                        <button class="btn btn-sm" onclick="submitTabToken()"><i class="fa fa-unlock"></i></button>
-                        <button class="btn btn-secondary btn-sm" onclick="hideTokenUnlockRow()"><i class="fa fa-times"></i></button>
+                        <button class="btn btn-sm" aria-label="Unlock" onclick="submitTabToken()"><i class="icon icon-unlock"></i></button>
+                        <button class="btn btn-secondary btn-sm" aria-label="Cancel" onclick="hideTokenUnlockRow()"><i class="icon icon-times"></i></button>
                     </div>
 
                     <div class="clipboard-content">
                         <textarea id="shared-clipboard-textarea" placeholder="Paste your text here to share it..."></textarea>
 
                         <div class="clipboard-meta">
-                            <button type="button" onclick="showHistory()">History</button>
+
                             <dialog id="history-dialog"><form method="dialog"><button>Close</button></form><h3>Previous text</h3><div></div></dialog>
                             <span id="clipboard-char-count">chars: 0</span>
                             <span id="clipboard-updated">updated: --</span>
                             <span id="autosave-status" class="autosave-status autosave-idle"></span>
                             <label class="autosave-toggle-label" title="Automatically save changes as you type">
                                 <input type="checkbox" id="clipboard-autosave-toggle" checked onchange="toggleAutoSave(this.checked)">
-                                <i class="fa fa-magic"></i> Auto-save
+                                <i class="icon icon-magic"></i> Auto-save
                             </label>
                             <button id="refresh-clipboard-btn" class="btn-refresh-clipboard" onclick="refreshClipboardTab()" title="Refresh clipboard content">
-                                <i class="fa fa-refresh"></i>
+                                <i class="icon icon-refresh"></i>
                             </button>
                             <button id="forget-token-btn" class="btn-forget-token" style="display:none;" onclick="forgetTabToken()" title="Lock this tab (clears the cached token — you will need to enter it again)">
-                                <i class="fa fa-lock"></i> Lock tab
+                                <i class="icon icon-lock"></i> Lock tab
                             </button>
                         </div>
 
                         <div class="clipboard-actions">
                             <button id="copy-from-clipboard" class="btn btn-secondary" onclick="copyFromSharedClipboard()">
-                                <i class="fa fa-clipboard"></i> Copy to clipboard
+                                <i class="icon icon-clipboard"></i> Copy to clipboard
                             </button>
                             <button id="save-to-clipboard" class="btn" onclick="saveToSharedClipboard()">
-                                <i class="fa fa-save"></i> Save
+                                <i class="icon icon-save"></i> Save
                             </button>
                         </div>
                     </div>
@@ -235,61 +208,39 @@
             <div id="images-tab" class="tab-content">
                 <div id="shared-images-container" class="shared-images-container">
                     <div class="clipboard-header">
-                        <i class="fa fa-picture-o"></i>
+                        <i class="icon icon-picture-o"></i>
                         <h2>Shared Images</h2>
                     </div>
                     
                     <div class="images-content">
                         <!-- FIFO limit notice -->
                         <div class="fifo-notice">
-                            <i class="fa fa-info-circle"></i> Shared gallery stores the last 50 images. Older ones are automatically removed.
+                            <i class="icon icon-info-circle"></i> Shared gallery stores the last 50 images. Older ones are automatically removed.
                         </div>
 
                         <!-- SSL warning banner -->
                         <div id="ssl-warning-banner" class="ssl-warning-banner" style="display:none;">
                             <div class="ssl-warning-content">
-                                <i class="fa fa-exclamation-triangle ssl-warning-icon"></i>
+                                <i class="icon icon-exclamation-triangle ssl-warning-icon"></i>
                                 <div>
-                                    <strong>Conexión HTTP (Sin SSL):</strong> Tu navegador bloquea la copia automática de imágenes al portapapeles local en conexiones no seguras. Aún puedes subir y ver imágenes. Para copiar, usa el botón <strong>View/Copy</strong> y haz click derecho -> <em>Copiar imagen</em> en la nueva pestaña.
-                                    <div class="ssl-guide-toggle-row">
-                                        <a href="javascript:void(0)" class="ssl-guide-link" onclick="toggleSslGuide()">¿Cómo habilitar la copia automática nativa en este navegador?</a>
-                                    </div>
+                                    Automatic copy requires HTTPS or localhost. Choose View/Copy and use your browser’s Copy Image command instead.
                                 </div>
                             </div>
-                            
-                            <!-- Expandable config guide -->
-                            <div id="ssl-guide-panel" class="ssl-guide-panel" style="display:none;">
-                                <h4>Guía para habilitar la copia de imágenes en red local:</h4>
-                                <p>Los navegadores modernos (Chrome, Edge, Opera) permiten habilitar excepciones para servidores locales específicos de la siguiente manera:</p>
-                                <ol>
-                                    <li>Copia la siguiente URL de configuración y ábrela en una pestaña nueva:
-                                        <code class="selectable-code">chrome://flags/#unsafely-treat-insecure-origin-as-secure</code>
-                                    </li>
-                                    <li>Busca la opción <strong>"Insecure origins treated as secure"</strong>.</li>
-                                    <li>Pega la dirección de este servidor en el campo de texto:
-                                        <code class="selectable-code" id="ssl-server-origin-code">http://...</code>
-                                    </li>
-                                    <li>Cambia el estado de la opción a <strong>"Enabled"</strong>.</li>
-                                    <li>Reinicia el navegador (botón <em>Relaunch</em>) y la copia automática quedará desbloqueada en esta web.</li>
-                                </ol>
-                                <small>Nota: En Firefox, puedes configurar excepciones avanzadas a través de <code>about:config</code> cambiando el parámetro <code>dom.format.image.html.enabled</code> o utilizando túneles seguros.</small>
-                            </div>
                         </div>
-
                         <div class="image-upload-wrapper">
                             <!-- Image paste and drop zone -->
                             <div id="screenshot-drop-zone" class="screenshot-drop-zone" tabindex="0">
-                                <i class="fa fa-cloud-upload"></i>
+                                <i class="icon icon-cloud-upload"></i>
                                 <span>Drag & drop images here or press <strong>Ctrl+V / Cmd+V</strong> to paste a screenshot</span>
                                 <input type="file" id="screenshot-file-input" accept="image/*" style="display:none;">
-                                <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('screenshot-file-input').click()"><i class="fa fa-image"></i> Browse Image</button>
+                                <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('screenshot-file-input').click()"><i class="icon icon-image"></i> Browse Image</button>
                             </div>
                         </div>
 
                         <!-- Grid container for screenshots -->
-                        <div id="screenshots-grid" class="screenshots-grid">
+                        <div aria-live="polite" id="screenshots-grid" class="screenshots-grid">
                             <!-- Populated dynamically -->
-                            <div class="grid-placeholder">No screenshots shared yet. Upload or paste one above!</div>
+                            <div class="grid-placeholder">Loading images…</div>
                         </div>
                     </div>
                 </div>
@@ -297,14 +248,14 @@
         </div>
 
         <!-- Modal for New Folder Creation -->
-        <div id="newFolderModal" class="modal-overlay" style="display:none;">
+        <dialog id="newFolderModal" class="modal-overlay">
             <div class="modal">
                 <div class="modal-header">
-                    <h2 class="modal-title"><i class="fa fa-folder"></i> New Folder</h2>
+                    <h2 class="modal-title"><i class="icon icon-folder"></i> New Folder</h2>
                 </div>
                 <div class="form-group">
                     <label for="newFolderName">Folder Name:</label>
-                    <input type="text" id="newFolderName" placeholder="my-folder" autocomplete="off">
+                    <input type="text" id="newFolderName" autofocus placeholder="my-folder" autocomplete="off">
                     <small style="color:#888;">Only letters, digits, hyphens and underscores allowed.</small>
                 </div>
                 <div id="newFolderError" style="color:#c0392b; margin-top:0.4rem; display:none;"></div>
@@ -313,46 +264,13 @@
                     <button type="button" class="btn-modal btn-create" onclick="createFolder()">Create</button>
                 </div>
             </div>
-        </div>
+        </dialog>
 
-        <!-- Modal for delete-directory errors -->
-        <div id="errorModal" class="modal-overlay" style="display:none;">
-            <div class="modal">
-                <div class="modal-header">
-                    <h2 class="modal-title"><i class="fa fa-exclamation-triangle"></i> Cannot Delete Folder</h2>
-                </div>
-                <div id="errorModalMessage" style="padding: 1rem 0;"></div>
-                <div class="modal-footer">
-                    <button type="button" class="btn-modal btn-cancel" onclick="closeErrorModal()">Close</button>
-                </div>
-            </div>
-        </div>
+        <dialog id="actions" aria-labelledby="item-title"></dialog>
+        <dialog id="operation" aria-labelledby="operation-title"></dialog>
 
-        <!-- Modal for Custom Path Creation -->
-        <div id="customPathModal" class="modal-overlay">
-            <div class="modal">
-                <div class="modal-header">
-                    <h2 class="modal-title">Create Custom Path</h2>
-                </div>
-                <form id="pathForm">
-                    <div class="form-group">
-                        <label for="originalPath">Original Path:</label>
-                        <input type="text" id="originalPath" readonly>
-                    </div>
-                    <div class="form-group">
-                        <label for="customPath">Custom Path:</label>
-                        <input type="text" id="customPath" placeholder="Enter custom path" required>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn-modal btn-cancel" onclick="closeCustomPathModal()">Cancel</button>
-                        <button type="button" class="btn-modal btn-create" onclick="createCustomPath()">Create</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-        
         <!-- Modal for File Search -->
-        <div id="searchModal" class="modal-overlay">
+        <dialog id="searchModal" class="modal-overlay">
             <div class="modal search-modal">
                 <div class="modal-header">
                     <h2 class="modal-title">Search in File: <span id="searchFileName"></span></h2>
@@ -361,7 +279,7 @@
                     <div class="search-input-container">
                         <input type="text" id="searchTerm" placeholder="Enter search term..." autofocus>
                         <button type="button" class="btn-search" onclick="searchInFile()" title="Search (or press Enter)">
-                            <i class="fa fa-search"></i> Search
+                            <i class="icon icon-search"></i> Search
                         </button>
                     </div>
                     <div class="search-shortcuts">
@@ -369,15 +287,13 @@
                     </div>
                     
                     <div class="search-options">
-                        <label class="checkbox-container">
+                        <label class="search-option">
                             Case Sensitive
                             <input type="checkbox" id="caseSensitive">
-                            <span class="checkmark"></span>
                         </label>
-                        <label class="checkbox-container">
+                        <label class="search-option">
                             Whole Word
                             <input type="checkbox" id="wholeWord">
-                            <span class="checkmark"></span>
                         </label>
                     </div>
                     
@@ -396,23 +312,23 @@
                     </div>
                 </div>
             </div>
-        </div>
+        </dialog>
         
         <!-- Token Reveal Modal (shown once when a protected tab is created) -->
-        <div id="tokenRevealModal" class="modal-overlay" style="display:none;">
+        <dialog id="tokenRevealModal" class="modal-overlay" oncancel="event.preventDefault()">
             <div class="modal token-modal">
                 <div class="modal-header">
-                    <h2 class="modal-title"><i class="fa fa-lock"></i> Tab Protected</h2>
+                    <h2 class="modal-title"><i class="icon icon-lock"></i> Tab Protected</h2>
                 </div>
                 <div class="token-reveal-body">
                     <p class="token-reveal-warning">
-                        <i class="fa fa-exclamation-triangle"></i>
+                        <i class="icon icon-exclamation-triangle"></i>
                         Save this token — it will <strong>not</strong> be shown again.
                     </p>
                     <div class="token-display-row">
                         <code id="token-reveal-value"></code>
                         <button class="btn btn-sm" onclick="copyGeneratedToken()" title="Copy token">
-                            <i class="fa fa-copy"></i>
+                            <i class="icon icon-copy"></i>
                         </button>
                     </div>
                 </div>
@@ -420,10 +336,10 @@
                     <button class="btn-modal btn-create" onclick="closeTokenRevealModal()">I've saved it</button>
                 </div>
             </div>
-        </div>
+        </dialog>
 
         <!-- Modal for File Viewer -->
-        <div id="fileViewerModal" class="modal-overlay">
+        <dialog id="fileViewerModal" class="modal-overlay">
             <div class="modal file-viewer-modal">
                 <div class="modal-header">
                     <h2 class="modal-title">File: <span id="fileViewerFileName"></span></h2>
@@ -435,31 +351,31 @@
                     <button type="button" class="btn-modal btn-cancel" onclick="closeFileViewer()">Close</button>
                 </div>
             </div>
-        </div>
+        </dialog>
 
         <!-- Toast notifications -->
-        <div id="toast-container" class="toast-container"></div>
+        <div id="toast-container" aria-live="polite" class="toast-container"></div>
 
         <!-- Directory Tree Panel -->
-        <div id="treePanelOverlay" class="tree-overlay" style="display:none;" onclick="closeTreePanel()">
+        <dialog id="treePanelOverlay" class="tree-overlay" onclick="closeTreePanel()">
             <div id="treePanel" class="tree-panel" onclick="event.stopPropagation()">
                 <div class="tree-panel-header">
-                    <h3><i class="fa fa-sitemap"></i> Directory Tree</h3>
-                    <button class="tree-panel-close" onclick="closeTreePanel()" title="Close"><i class="fa fa-times"></i></button>
+                    <h3><i class="icon icon-sitemap"></i> Directory Tree</h3>
+                    <button class="tree-panel-close" onclick="closeTreePanel()" title="Close"><i class="icon icon-times"></i></button>
                 </div>
                 <div class="tree-panel-toolbar">
                     <button class="btn btn-secondary" onclick="expandAllTree()" title="Expand all folders">
-                        <i class="fa fa-expand"></i> Expand All
+                        <i class="icon icon-expand"></i> Expand All
                     </button>
                     <button class="btn btn-secondary" onclick="collapseAllTree()" title="Collapse all folders">
-                        <i class="fa fa-compress"></i> Collapse
+                        <i class="icon icon-compress"></i> Collapse
                     </button>
                 </div>
                 <div id="treeContainer" class="tree-container">
                     <div class="tree-loading">Loading directory tree...</div>
                 </div>
             </div>
-        </div>
+        </dialog>
 
         <script>
             window.upgopherEncrypted = {{ .EncryptTransfers }};

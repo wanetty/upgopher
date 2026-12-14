@@ -249,7 +249,7 @@ h1 em {
 }
 
 .hero-card::before {
-  content: "LIVE TRANSFER / :9090";
+  content: "INTERFACE PREVIEW / :9090";
   display: block;
   margin-bottom: 0.8rem;
   color: var(--signal-dark);
@@ -433,30 +433,95 @@ h1 em {
 
 .shot-grid {
   display: grid;
-  grid-template-columns: 1.25fr 0.75fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 0.38fr);
   gap: 1rem;
 }
 
 .shot {
+  margin: 0;
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 0.65rem;
   background: var(--white);
-  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.06);
+}
+
+.shot a, .viewer-full {
+  display: block;
+  cursor: zoom-in;
 }
 
 .shot img {
   display: block;
   width: 100%;
+  height: auto;
   border: 1px solid var(--line);
   border-radius: 8px;
+}
+
+.shot a:hover img, .shot a:focus-visible img {
+  border-color: var(--signal);
 }
 
 .shot figcaption {
   padding: 0.65rem 0.2rem 0.1rem;
   color: var(--ink-soft);
-  font: 0.72rem ui-monospace, monospace;
-  text-transform: uppercase;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.shot strong {
+  display: block;
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.viewer {
+  width: min(96vw, 1184px);
+  max-width: none;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--white);
+}
+
+.viewer::backdrop { background: rgb(9 30 25 / 78%); }
+body:has(.viewer[open]) { overflow: hidden; }
+.viewer img {
+  display: block;
+  margin: auto;
+  max-width: 100%;
+  max-height: calc(90vh - 8rem);
+  max-height: calc(90dvh - 8rem);
+}
+
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 4rem;
+  font-size: 0.9rem;
+}
+
+.viewer button {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-deep);
+  color: #173c32;
+  font: inherit;
+  cursor: pointer;
+}
+
+.viewer button:hover { border-color: var(--signal); }
+#interface { scroll-margin-top: 70px; }
+
+@media (max-width: 900px) {
+  .shot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shot.phone { order: 1; }
+  .shot.phone img { margin: auto; width: auto; max-width: 100%; max-height: 440px; }
 }
 
 .table-wrap {
