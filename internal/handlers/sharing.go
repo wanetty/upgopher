@@ -24,24 +24,7 @@ import (
 // Check every existing component, including the final item, before using it.
 func safeTarget(root, path string) bool {
 	ok, err := security.IsSafePath(root, path)
-	if !ok || err != nil {
-		return false
-	}
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		return false
-	}
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
-		root = filepath.Join(root, part)
-		info, err := os.Lstat(root)
-		if os.IsNotExist(err) {
-			return true
-		}
-		if err != nil || info.Mode()&os.ModeSymlink != 0 {
-			return false
-		}
-	}
-	return true
+	return ok && err == nil
 }
 
 func (fh *FileHandlers) target(encoded string) string {

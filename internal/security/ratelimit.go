@@ -6,10 +6,13 @@ import (
 )
 
 // RateLimiter manages rate limiting for clipboard endpoint
+var limiterMu sync.Mutex
 var RateLimiter sync.Map // map[string][]time.Time - IP -> request timestamps
 
 // CheckRateLimit checks if the IP has exceeded rate limit (20 requests per minute)
 func CheckRateLimit(ip string) bool {
+	limiterMu.Lock()
+	defer limiterMu.Unlock()
 	now := time.Now()
 	oneMinuteAgo := now.Add(-time.Minute)
 

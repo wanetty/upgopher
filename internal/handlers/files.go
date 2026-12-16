@@ -11,6 +11,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -73,14 +74,14 @@ func (fh *FileHandlers) List() http.HandlerFunc {
 				fullFilePath := filepath.Join(fh.Dir, originalPath)
 
 				// Verify path safety
-				isSafe, err := security.IsSafePath(fh.Dir, fullFilePath)
+				isSafe, err := fh.allowed(fullFilePath)
 				if err != nil || !isSafe {
 					http.Error(w, "Bad path", http.StatusForbidden)
 					return
 				}
 
 				// Check if file exists
-				if _, err := os.Stat(fullFilePath); os.IsNotExist(err) {
+				if info, err := os.Stat(fullFilePath); err != nil || !info.Mode().IsRegular() {
 					http.Error(w, "File not found", http.StatusNotFound)
 					return
 				}
@@ -102,20 +103,18 @@ func (fh *FileHandlers) List() http.HandlerFunc {
 		} else {
 			decodedFilePath, err := base64.StdEncoding.DecodeString(currentPath)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				http.Error(w, "Invalid path encoding", http.StatusBadRequest)
 				return
 			}
 			newdir = filepath.Join(fh.Dir, string(decodedFilePath))
 
-			isSafe, err := security.IsSafePath(fh.Dir, newdir)
-			if err != nil || !isSafe {
-				http.Error(w, "Bad path", http.StatusForbidden)
-				return
-			}
 		}
-
+		if !fh.permitted(newdir) {
+			http.Error(w, "Bad path", http.StatusForbidden)
+			return
+		}
 		fileInfo, err := os.Stat(newdir)
-		if os.IsNotExist(err) || !fileInfo.IsDir() {
+		if err != nil || !fileInfo.IsDir() {
 			http.Error(w, "The path does not exist", http.StatusInternalServerError)
 			return
 		}
@@ -134,11 +133,8 @@ func (fh *FileHandlers) List() http.HandlerFunc {
 func (fh *FileHandlers) Raw() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		return_code := "200"
-		path := strings.TrimPrefix(r.URL.Path, "/raw/")
-		fullPath := filepath.Join(fh.Dir, path)
-
-		isSafe, err := security.IsSafePath(fh.Dir, fullPath)
-		if err != nil || !isSafe {
+		fullPath := fh.target(r.URL.Query().Get("path"))
+		if fullPath == "" || (r.URL.Path != "" && r.URL.Path != "/raw/") {
 			http.Error(w, "Bad path", http.StatusForbidden)
 			return_code = "403"
 			if !fh.Quiet {
@@ -148,7 +144,7 @@ func (fh *FileHandlers) Raw() http.HandlerFunc {
 		}
 
 		fileInfo, err := os.Stat(fullPath)
-		if os.IsNotExist(err) || fileInfo.IsDir() {
+		if err != nil || !fileInfo.Mode().IsRegular() {
 			http.Error(w, "File not found", http.StatusNotFound)
 			return_code = "404"
 			if !fh.Quiet {
@@ -173,12 +169,12 @@ func (fh *FileHandlers) Download() http.HandlerFunc {
 		encodedFilePath := r.URL.Query().Get("path")
 		decodedFilePath, err := base64.StdEncoding.DecodeString(encodedFilePath)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, "Invalid path encoding", http.StatusBadRequest)
 			return
 		}
 
 		fullFilePath := filepath.Join(fh.Dir, string(decodedFilePath))
-		isSafe, err := security.IsSafePath(fh.Dir, fullFilePath)
+		isSafe, err := fh.allowed(fullFilePath)
 		if err != nil || !isSafe {
 			http.Error(w, "Bad path", http.StatusForbidden)
 			if !fh.Quiet {
@@ -187,7 +183,7 @@ func (fh *FileHandlers) Download() http.HandlerFunc {
 			return
 		}
 
-		if _, err := os.Stat(fullFilePath); os.IsNotExist(err) {
+		if info, err := os.Stat(fullFilePath); err != nil || !info.Mode().IsRegular() {
 			http.Error(w, "File not found", http.StatusNotFound)
 			if !fh.Quiet {
 				log.Printf("[%s] [%s - %s] %s %s\n", time.Now().Format("2006-01-02 15:04:05"), r.Method, "404", r.URL.Path, r.RemoteAddr)
@@ -212,29 +208,18 @@ func (fh *FileHandlers) Delete() http.HandlerFunc {
 			return
 		}
 
-		if !fh.Quiet {
-			log.Printf("[%s] [%s] %s %s\n", time.Now().Format("2006-01-02 15:04:05"), r.Method, r.URL.String(), r.RemoteAddr)
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
 		}
-
 		encodedFilePath := r.URL.Query().Get("path")
-		decodedFilePath, err := base64.StdEncoding.DecodeString(encodedFilePath)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			log.Printf("[%s] Error decoding path: %v\n", time.Now().Format("2006-01-02 15:04:05"), err)
-			return
-		}
-
-		fullFilePath := filepath.Join(fh.Dir, string(decodedFilePath))
-		isSafe, err := security.IsSafePath(fh.Dir, fullFilePath)
-		if err != nil || !isSafe {
+		fullFilePath := fh.target(encodedFilePath)
+		if fullFilePath == "" {
 			http.Error(w, "Bad path", http.StatusForbidden)
-			if !fh.Quiet {
-				log.Printf("[%s] [%s - %s] %s %s\n", time.Now().Format("2006-01-02 15:04:05"), r.Method, "403", r.URL.Path, r.RemoteAddr)
-			}
 			return
 		}
-
-		_, err = os.Stat(fullFilePath)
+		_, err := os.Stat(fullFilePath)
 		if os.IsNotExist(err) {
 			http.Error(w, "File not found", http.StatusNotFound)
 			if !fh.Quiet {
@@ -245,7 +230,7 @@ func (fh *FileHandlers) Delete() http.HandlerFunc {
 
 		err = os.RemoveAll(fullFilePath)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, "File operation failed", http.StatusInternalServerError)
 			log.Printf("[%s] Error removing file: %v\n", time.Now().Format("2006-01-02 15:04:05"), err)
 			return
 		}
@@ -254,13 +239,12 @@ func (fh *FileHandlers) Delete() http.HandlerFunc {
 			log.Printf("[%s] File deleted: %s\n", time.Now().Format("2006-01-02 15:04:05"), fullFilePath)
 		}
 
-		if encodedFilePath == "" {
-			http.Redirect(w, r, "/", http.StatusSeeOther)
-		} else {
-			dirPath, _ := filepath.Split(string(decodedFilePath))
-			encodedDirPath := base64.StdEncoding.EncodeToString([]byte(dirPath))
-			http.Redirect(w, r, "/?path="+encodedDirPath, http.StatusSeeOther)
+		dirPath, _ := filepath.Rel(fh.Dir, filepath.Dir(fullFilePath))
+		if dirPath == "." {
+			dirPath = ""
 		}
+		q := url.Values{"path": {base64.StdEncoding.EncodeToString([]byte(dirPath))}}
+		http.Redirect(w, r, "/?"+q.Encode(), http.StatusSeeOther)
 	}
 }
 
@@ -309,7 +293,7 @@ func (fh *FileHandlers) Mkdir() http.HandlerFunc {
 		safeName := filepath.Base(folderName)
 		newDirPath := filepath.Join(fh.Dir, currentRelPath, safeName)
 
-		isSafe, err := security.IsSafePath(fh.Dir, newDirPath)
+		isSafe, err := fh.allowed(newDirPath)
 		if err != nil || !isSafe {
 			http.Error(w, "Bad path", http.StatusForbidden)
 			if !fh.Quiet {
@@ -348,7 +332,7 @@ func (fh *FileHandlers) Zip() http.HandlerFunc {
 				return
 			}
 			fullPath := filepath.Join(fh.Dir, string(decodedPath))
-			isSafe, err := security.IsSafePath(fh.Dir, fullPath)
+			isSafe, err := fh.allowed(fullPath)
 			if err != nil || !isSafe {
 				http.Error(w, "Bad path", http.StatusForbidden)
 				return
@@ -393,15 +377,20 @@ func (fh *FileHandlers) Search() http.HandlerFunc {
 
 		fullPath := filepath.Join(fh.Dir, string(decodedPath))
 
-		isSafe, err := security.IsSafePath(fh.Dir, fullPath)
+		isSafe, err := fh.allowed(fullPath)
 		if err != nil || !isSafe {
 			http.Error(w, "Invalid file path", http.StatusForbidden)
 			return
 		}
 
+		info, err := os.Stat(fullPath)
+		if err != nil || !info.Mode().IsRegular() {
+			http.Error(w, "File unavailable", http.StatusNotFound)
+			return
+		}
 		results, err := utils.SearchInFile(fullPath, searchTerm, caseSensitive, wholeWord)
 		if err != nil {
-			http.Error(w, fmt.Sprintf("Search error: %v", err), http.StatusInternalServerError)
+			http.Error(w, "Search failed", http.StatusInternalServerError)
 			return
 		}
 
@@ -437,7 +426,7 @@ func (fh *FileHandlers) Breadcrumbs() http.HandlerFunc {
 
 		// Validate the full resolved path stays inside the shared dir
 		fullPath := filepath.Join(fh.Dir, string(decodedPath))
-		isSafe, err := security.IsSafePath(fh.Dir, fullPath)
+		isSafe, err := fh.allowed(fullPath)
 		if err != nil || !isSafe {
 			http.Error(w, "Bad path", http.StatusForbidden)
 			return
@@ -506,7 +495,7 @@ func (fh *FileHandlers) Tree() http.HandlerFunc {
 		}
 
 		absRoot := filepath.Join(fh.Dir, relRoot)
-		isSafe, err := security.IsSafePath(fh.Dir, absRoot)
+		isSafe, err := fh.allowed(absRoot)
 		if err != nil || !isSafe {
 			http.Error(w, "Bad path", http.StatusForbidden)
 			return
@@ -563,7 +552,7 @@ func (fh *FileHandlers) buildTreeNode(absPath, relPath string, maxDepth int) *tr
 		if !e.IsDir() {
 			continue
 		}
-		if e.Name()[0] == '.' && (!*fh.ShowHiddenFiles || fh.DisableHiddenFiles) {
+		if e.Name()[0] == '.' && (!hiddenVisible(fh.ShowHiddenFiles) || fh.DisableHiddenFiles) {
 			continue
 		}
 
@@ -571,7 +560,7 @@ func (fh *FileHandlers) buildTreeNode(absPath, relPath string, maxDepth int) *tr
 		childAbs := filepath.Join(absPath, e.Name())
 
 		// Security check on each child path
-		isSafe, err := security.IsSafePath(fh.Dir, childAbs)
+		isSafe, err := fh.allowed(childAbs)
 		if err != nil || !isSafe {
 			continue
 		}
@@ -620,7 +609,7 @@ func (fh *FileHandlers) FileContent() http.HandlerFunc {
 		}
 
 		fullPath := filepath.Join(fh.Dir, string(decodedPath))
-		isSafe, err := security.IsSafePath(fh.Dir, fullPath)
+		isSafe, err := fh.allowed(fullPath)
 		if err != nil || !isSafe {
 			http.Error(w, "Bad path", http.StatusForbidden)
 			return
@@ -700,7 +689,7 @@ func (fh *FileHandlers) ZipSelected() http.HandlerFunc {
 				return
 			}
 			fullPath := filepath.Join(fh.Dir, string(decoded))
-			isSafe, err := security.IsSafePath(fh.Dir, fullPath)
+			isSafe, err := fh.allowed(fullPath)
 			if err != nil || !isSafe {
 				http.Error(w, "Bad path", http.StatusForbidden)
 				return
@@ -734,7 +723,7 @@ func (fh *FileHandlers) handleGetRequest(w http.ResponseWriter, _ *http.Request,
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	table, err := fh.createTable(files, dir, currentPath)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "File operation failed", http.StatusInternalServerError)
 		return
 	}
 	downloadButton := templates.CreateZipButton(currentPath)
@@ -804,7 +793,7 @@ func (fh *FileHandlers) handlePostRequest(w http.ResponseWriter, r *http.Request
 			dirPath := strings.TrimRight(filepath.Clean(rawDirName), "/")
 			if dirPath != "" && !strings.HasPrefix(dirPath, "..") {
 				targetDir := filepath.Join(dir, dirPath)
-				if safeTarget(fh.Dir, targetDir) {
+				if fh.permitted(targetDir) {
 					if err := os.MkdirAll(targetDir, 0755); err != nil {
 						part.Close()
 						if !fh.Quiet {
@@ -856,7 +845,7 @@ func (fh *FileHandlers) handlePostRequest(w http.ResponseWriter, r *http.Request
 			targetDir = filepath.Join(dir, subDir)
 
 			// Validate the target directory path
-			if !safeTarget(fh.Dir, targetDir) {
+			if !fh.permitted(targetDir) {
 				part.Close()
 				if !fh.Quiet {
 					log.Printf("[%s] Unsafe path rejected: %s\n", time.Now().Format("2006-01-02 15:04:05"), targetDir)
@@ -876,7 +865,7 @@ func (fh *FileHandlers) handlePostRequest(w http.ResponseWriter, r *http.Request
 		}
 
 		targetPath := filepath.Join(targetDir, filename)
-		if !safeTarget(fh.Dir, targetPath) {
+		if !fh.permitted(targetPath) {
 			part.Close()
 			http.Error(w, "Bad path", http.StatusForbidden)
 			return
@@ -972,13 +961,13 @@ func (fh *FileHandlers) createTable(files []fs.DirEntry, dir string, currentPath
 	}
 	fh.CustomPathsMutex.RUnlock()
 	for _, file := range files {
-		if file.Name()[0] == '.' && (!*fh.ShowHiddenFiles || fh.DisableHiddenFiles) {
+		if file.Name()[0] == '.' && (!hiddenVisible(fh.ShowHiddenFiles) || fh.DisableHiddenFiles) {
 			continue
 		}
 
 		fileName := file.Name()
 		filePath := filepath.Join(dir, fileName)
-		if ok, _ := security.IsSafePath(fh.Dir, filePath); !ok {
+		if ok, _ := fh.allowed(filePath); !ok {
 			continue
 		}
 		fileInfo, err := file.Info()
@@ -1001,7 +990,7 @@ func (fh *FileHandlers) publish(tmp, dst, policy string) (bool, error) {
 	ext := filepath.Ext(dst)
 	stem := strings.TrimSuffix(dst, ext)
 	for i := 1; ; i++ {
-		if !safeTarget(fh.Dir, dst) {
+		if !fh.permitted(dst) {
 			return false, fs.ErrInvalid
 		}
 		if policy == "" || policy == "overwrite" {
@@ -1027,7 +1016,7 @@ func (fh *FileHandlers) streamZip(w http.ResponseWriter, root string, paths []st
 	zw := zip.NewWriter(w)
 	seen := map[string]bool{}
 	for _, p := range paths {
-		if !safeTarget(fh.Dir, p) {
+		if !fh.permitted(p) {
 			http.Error(w, "Invalid path", 403)
 			return
 		}
@@ -1047,7 +1036,7 @@ func (fh *FileHandlers) streamZip(w http.ResponseWriter, root string, paths []st
 			if d.Type()&os.ModeSymlink != 0 {
 				return nil
 			}
-			if ok, _ := security.IsSafePath(fh.Dir, path); !ok {
+			if ok, _ := fh.allowed(path); !ok {
 				return fs.ErrInvalid
 			}
 			rel, err := filepath.Rel(root, path)
@@ -1097,4 +1086,12 @@ func (fh *FileHandlers) streamZip(w http.ResponseWriter, root string, paths []st
 	if err := zw.Close(); err != nil && !fh.Quiet {
 		log.Print("Archive transfer interrupted")
 	}
+}
+
+func (fh *FileHandlers) allowed(path string) (bool, error) {
+	return security.AllowedPath(fh.Dir, path, fh.DisableHiddenFiles)
+}
+func (fh *FileHandlers) permitted(path string) bool {
+	ok, err := fh.allowed(path)
+	return ok && err == nil
 }

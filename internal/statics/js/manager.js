@@ -135,7 +135,7 @@ function itemActions(item) {
                 'link',
                 () =>
                     copyValue(
-                        location.origin + '/raw/' + source.split('/').map(encodeURIComponent).join('/'),
+                        location.origin + '/raw/?path=' + encodeURIComponent(path),
                     ),
             ],
             !folder && ['Create temporary link', 'clock', () => shareItem(item)],
@@ -422,7 +422,7 @@ async function removeItem(item) {
     )
         return;
     try {
-        await checkedFetch('/delete/?path=' + encodeURIComponent(item.path));
+        await checkedFetch('/delete/?path=' + encodeURIComponent(item.path), { method: 'POST' });
         forgetItem(item);
         await refreshListing();
         showToast('Deleted ' + item.name);

@@ -116,7 +116,7 @@ func TestRecursiveDirectoryDeletion(t *testing.T) {
 	fh := handlers.NewFileHandlers(tempDir, true, false, false, 0, &showHiddenFiles, &customPaths, &customPathsMutex)
 	handler := fh.Delete()
 
-	req := httptest.NewRequest("GET", "/delete/?path="+encodedPath, nil)
+	req := httptest.NewRequest("POST", "/delete/?path="+encodedPath, nil)
 	w := httptest.NewRecorder()
 
 	handler(w, req)
@@ -146,7 +146,7 @@ func TestDeleteEmptyDirectory(t *testing.T) {
 	fh := handlers.NewFileHandlers(tempDir, true, false, false, 0, &showHiddenFiles, &customPaths, &customPathsMutex)
 	handler := fh.Delete()
 
-	req := httptest.NewRequest("GET", "/delete/?path="+encodedPath, nil)
+	req := httptest.NewRequest("POST", "/delete/?path="+encodedPath, nil)
 	w := httptest.NewRecorder()
 	handler(w, req)
 
@@ -173,7 +173,7 @@ func TestDeleteDirectoryReadOnly(t *testing.T) {
 	fh := handlers.NewFileHandlers(tempDir, true, false, true, 0, &showHiddenFiles, &customPaths, &customPathsMutex)
 	handler := fh.Delete()
 
-	req := httptest.NewRequest("GET", "/delete/?path="+encodedPath, nil)
+	req := httptest.NewRequest("POST", "/delete/?path="+encodedPath, nil)
 	w := httptest.NewRecorder()
 	handler(w, req)
 
@@ -975,5 +975,108 @@ func TestBasicAuthBypass(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDeletePolicy(t *testing.T) {
+	dir := t.TempDir()
+	fh := handlers.FileHandlers{Dir: dir, Quiet: true}
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "file", 405}, {"POST", "", 403}, {"POST", ".", 403}, {"POST", "folder/..", 403},
+	} {
+		w := httptest.NewRecorder()
+		fh.Delete()(w, httptest.NewRequest(tc.method, "/delete/?path="+url.QueryEscape(base64.StdEncoding.EncodeToString([]byte(tc.path))), nil))
+		if w.Code != tc.want {
+			t.Errorf("%s %q: got %d", tc.method, tc.path, w.Code)
+		}
+	}
+}
+
+func TestPathPolicy(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"folder/file", true}, {".hidden/file", false}, {"folder/.hidden", false},
+	} {
+		ok, err := security.AllowedPath(dir, filepath.Join(dir, tc.path), true)
+		if err != nil || ok != tc.want {
+			t.Errorf("%s: %v %v", tc.path, ok, err)
+		}
+	}
+	link := filepath.Join(dir, "link")
+	if ok, err := security.IsSafePath(dir, link); err != nil || !ok {
+		t.Fatal("invalid fixture")
+	}
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Skip(err)
+	}
+	if ok, _ := security.IsSafePath(dir, filepath.Join(link, "child")); ok {
+		t.Error("link accepted")
+	}
+}
+
+func TestConcurrentClipboardLimit(t *testing.T) {
+	const key = "concurrent-test"
+	defer security.RateLimiter.Delete(key)
+	results := make(chan bool, 64)
+	for i := 0; i < cap(results); i++ {
+		go func() { results <- security.CheckRateLimit(key) }()
+	}
+	count := 0
+	for i := 0; i < cap(results); i++ {
+		if <-results {
+			count++
+		}
+	}
+	if count != 20 {
+		t.Fatalf("accepted %d requests, want 20", count)
+	}
+}
+
+func TestRawFilePolicy(t *testing.T) {
+	dir := t.TempDir()
+	fh := handlers.FileHandlers{Dir: dir, DisableHiddenFiles: true, Quiet: true}
+	for _, tc := range []struct {
+		name string
+		want int
+	}{{"demo.txt", 200}, {".private", 403}} {
+		path := filepath.Join(dir, tc.name)
+		if ok, err := security.IsSafePath(dir, path); err != nil || !ok {
+			t.Fatal("invalid fixture")
+		}
+		if err := os.WriteFile(path, []byte("demo"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/raw/?path="+url.QueryEscape(base64.StdEncoding.EncodeToString([]byte(tc.name))), nil)
+		http.StripPrefix("/raw/", fh.Raw()).ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.name, w.Code, tc.want)
+		}
+	}
+}
+
+func TestVisibilityConcurrent(t *testing.T) {
+	visible := false
+	ui := handlers.UIHandlers{Quiet: true, ShowHiddenFiles: &visible}
+	toggle := ui.ToggleHiddenFiles()
+	var wg sync.WaitGroup
+	for i := 0; i < 32; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for _, method := range []string{"POST", "GET"} {
+				toggle(httptest.NewRecorder(), httptest.NewRequest(method, "/showhiddenfiles", nil))
+			}
+		}()
+	}
+	wg.Wait()
+	if visible {
+		t.Error("expected an even number of toggles")
 	}
 }

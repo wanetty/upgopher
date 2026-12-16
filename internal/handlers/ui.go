@@ -4,6 +4,7 @@ import (
 	"embed"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -55,15 +56,24 @@ func (ui *UIHandlers) Logo() http.HandlerFunc {
 	}
 }
 
+var visibilityMu sync.RWMutex
+
+func hiddenVisible(value *bool) bool {
+	visibilityMu.RLock()
+	defer visibilityMu.RUnlock()
+	return *value
+}
+
 // ToggleHiddenFiles handles GET/POST for hidden files visibility
 func (ui *UIHandlers) ToggleHiddenFiles() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Handle GET request - return current hidden files status
 		if r.Method == http.MethodGet {
+			visible := hiddenVisible(ui.ShowHiddenFiles)
 			if !ui.Quiet {
-				log.Printf("[%s] Getting hidden files setting: %t\n", time.Now().Format("2006-01-02 15:04:05"), *ui.ShowHiddenFiles)
+				log.Printf("[%s] Getting hidden files setting: %t\n", time.Now().Format("2006-01-02 15:04:05"), visible)
 			}
-			if *ui.ShowHiddenFiles {
+			if visible {
 				w.Write([]byte("true"))
 				return
 			} else {
@@ -78,7 +88,9 @@ func (ui *UIHandlers) ToggleHiddenFiles() http.HandlerFunc {
 				http.Error(w, "You can't change this setting", http.StatusForbidden)
 				return
 			} else {
+				visibilityMu.Lock()
 				*ui.ShowHiddenFiles = !*ui.ShowHiddenFiles
+				visibilityMu.Unlock()
 				return
 			}
 		}

@@ -112,8 +112,8 @@ func main() {
 
 	// HTTP timeouts
 	readHeaderTimeout := flag.Duration("read-header-timeout", 10*time.Second, "Time allowed to read request headers")
-	readTimeout := flag.Duration("read-timeout", 0, "Time allowed to read the entire request, including uploads (0 means unlimited)")
-	writeTimeout := flag.Duration("write-timeout", 0, "Time allowed to write the response, including downloads (0 means unlimited)")
+	readTimeout := flag.Duration("read-timeout", 30*time.Minute, "Time allowed to read the entire request, including uploads (0 means unlimited)")
+	writeTimeout := flag.Duration("write-timeout", 30*time.Minute, "Time allowed to write the response, including downloads (0 means unlimited)")
 
 	flag.Usage = printUsage
 	flag.Parse()

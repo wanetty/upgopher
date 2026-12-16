@@ -1,6 +1,7 @@
 package security
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -17,8 +18,46 @@ func IsSafePath(baseDir, userPath string) (bool, error) {
 		return false, err
 	}
 
-	// Require separator suffix to prevent false positives where a directory
-	// name is a prefix of another (e.g. /uploads matching /uploads2/file).
-	return absUserPath == absBaseDir ||
-		strings.HasPrefix(absUserPath, absBaseDir+string(filepath.Separator)), nil
+	rel, err := filepath.Rel(absBaseDir, absUserPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false, nil
+	}
+	if rel == "." {
+		return true, nil
+	}
+	// Check existing components, including dangling links. Uploads may create the remaining suffix.
+	for _, name := range strings.Split(rel, string(filepath.Separator)) {
+		absBaseDir = filepath.Join(absBaseDir, name)
+		info, err := os.Lstat(absBaseDir)
+		if os.IsNotExist(err) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// AllowedPath applies the server's dotfile policy to every component below the root.
+func AllowedPath(base, path string, disableHidden bool) (bool, error) {
+	ok, err := IsSafePath(base, path)
+	if !ok || err != nil || !disableHidden {
+		return ok, err
+	}
+	rel, err := filepath.Rel(base, path)
+	if err != nil {
+		return false, err
+	}
+	if rel != "." {
+		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			if strings.HasPrefix(part, ".") {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }

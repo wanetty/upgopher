@@ -4,6 +4,8 @@ import (
 	"embed"
 	"log"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -45,6 +47,7 @@ func SetupRoutes(
 	fileHandlers.Conflict = opts.Conflict
 	clipboardHandler := handlers.NewClipboardHandler(quiet, maxTabs)
 	customPathHandler := handlers.NewCustomPathHandler(dir, quiet, customPaths, customPathsMutex)
+	customPathHandler.DisableHiddenFiles = disableHiddenFiles
 	uiHandlers := handlers.NewUIHandlers(quiet, disableHiddenFiles, readOnly, showHiddenFiles, faviconFS, logoFS)
 
 	registerRoute("/connect", connection(opts.URLs))
@@ -62,10 +65,11 @@ func SetupRoutes(
 		registerRoute("/download/", http.StripPrefix("/download/", fileHandlers.Download()))
 		registerRoute("/delete/", http.StripPrefix("/delete/", fileHandlers.Delete()))
 		registerRoute("/raw/", http.StripPrefix("/raw/", fileHandlers.Raw()))
-		registerRoute("/zip", fileHandlers.Zip())
-		registerRoute("/zip-selected", fileHandlers.ZipSelected())
+		slots := make(chan struct{}, 4)
+		registerRoute("/zip", limitWork(slots, fileHandlers.Zip()))
+		registerRoute("/zip-selected", limitWork(slots, fileHandlers.ZipSelected()))
 		registerRoute("/file-content", fileHandlers.FileContent())
-		registerRoute("/search-file", fileHandlers.Search())
+		registerRoute("/search-file", limitWork(slots, fileHandlers.Search()))
 		registerRoute("/api/v1/breadcrumbs", fileHandlers.Breadcrumbs())
 		registerRoute("/api/v1/tree", fileHandlers.Tree())
 		registerRoute("/clipboard/tabs", clipboardHandler.ListTabs())
@@ -93,7 +97,7 @@ func SetupRoutes(
 		root = manager.Guard(statics.TransferPage)
 		cleanup = manager.Close
 	}
-	registerRouteOnDefault("/", root, user, pass)
+	registerRouteOnDefault("/", protectWrites(root), user, pass)
 	done := make(chan struct{})
 	go func() {
 		tick := time.NewTicker(time.Second)
@@ -125,5 +129,45 @@ func registerRouteOnDefault(pattern string, handler http.Handler, user string, p
 func convertToHandlerFunc(h http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		h.ServeHTTP(w, r)
+	}
+}
+
+// Browser writes must come from this origin. CLI clients can omit browser headers.
+func protectWrites(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			site := r.Header.Get("Sec-Fetch-Site")
+			origin := r.Header.Get("Origin")
+			if origin == "" {
+				origin = r.Referer()
+			}
+			if (site != "" && site != "same-origin" && site != "none") || (origin != "" && !sameOrigin(r, origin)) {
+				http.Error(w, "Cross-origin request denied", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+func sameOrigin(r *http.Request, source string) bool {
+	u, err := url.Parse(source)
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return err == nil && u.Scheme == scheme && strings.EqualFold(u.Host, r.Host)
+}
+
+// Share a single concurrency budget across archive creation and file searches.
+func limitWork(slots chan struct{}, next http.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+			next.ServeHTTP(w, r)
+		default:
+			w.Header().Set("Retry-After", "5")
+			http.Error(w, "Server busy", http.StatusServiceUnavailable)
+		}
 	}
 }

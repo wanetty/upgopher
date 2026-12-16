@@ -13,10 +13,11 @@ import (
 
 // CustomPathHandler manages custom path creation
 type CustomPathHandler struct {
-	Dir              string
-	Quiet            bool
-	CustomPaths      *map[string]string
-	CustomPathsMutex *sync.RWMutex
+	DisableHiddenFiles bool
+	Dir                string
+	Quiet              bool
+	CustomPaths        *map[string]string
+	CustomPathsMutex   *sync.RWMutex
 }
 
 // NewCustomPathHandler creates a new CustomPathHandler instance
@@ -68,7 +69,7 @@ func (cph *CustomPathHandler) Handle() http.HandlerFunc {
 		}
 
 		fullPath := filepath.Join(cph.Dir, originalPath)
-		isSafe, err := security.IsSafePath(cph.Dir, fullPath)
+		isSafe, err := security.AllowedPath(cph.Dir, fullPath, cph.DisableHiddenFiles)
 		if err != nil || !isSafe {
 			http.Error(w, "Invalid file path", http.StatusForbidden)
 			return
