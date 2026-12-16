@@ -37,7 +37,7 @@
   <main id="main">
     <section class="wrap hero">
       <div>
-        <p class="eyebrow">Portable file sharing / v1.23.0</p>
+        <p class="eyebrow">Portable file sharing / v1.23.1</p>
         <h1>One binary.<br>Your files.<br><em>Any browser.</em></h1>
         <p class="hero-copy">Scan a QR code to share files, text and screenshots across devices. Run one command on your computer and open a browser on your phone.</p>
         <div class="actions">
@@ -57,10 +57,10 @@
 
     <section class="wrap release-update" id="update" aria-labelledby="update-title">
       <div>
-        <p class="eyebrow">New in v1.23.0</p>
-        <h2 id="update-title">File actions,<br>right in the list.</h2>
-        <p>Open the menu beside a file to rename it, choose a destination folder or create a temporary link. Select files across folders for a single ZIP download.</p>
-        <p>Switch clipboard tabs while typing. Pending edits stay with their original tab, even when another device sends an update.</p>
+        <p class="eyebrow">New in v1.23.1</p>
+        <h2 id="update-title">Safer file sharing</h2>
+        <p>Upgopher protects the shared root from deletion and skips symbolic links inside it. The hidden-file setting also applies to direct downloads.</p>
+        <p>Copy raw links again after upgrading. Uploads have no default size limit. Read and write timeouts now default to 30 minutes.</p>
         <div class="actions">
           <a class="button" href="getting-started.html#first-run">Try it on your phone</a>
           <a class="button secondary" href="configuration.html#reference">Explore all 23 flags</a>
@@ -156,7 +156,7 @@
 <span class="prompt">&gt;</span> scoop install upgopher
 <span class="prompt">&gt;</span> upgopher -dir .\shared</pre>
           <pre class="install-panel" id="install-docker" hidden><span class="prompt">$</span> docker run --rm -p 9090:9090 \
-  -v "$PWD:/data" wanetty/upgopher:1.23.0</pre>
+  -v "$PWD:/data" wanetty/upgopher:1.23.1</pre>
           <pre class="install-panel" id="install-go" hidden><span class="prompt">$</span> go install github.com/wanetty/upgopher@latest
 <span class="prompt">$</span> upgopher -dir ./shared</pre>
         </div>

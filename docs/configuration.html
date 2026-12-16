@@ -110,8 +110,8 @@ upgopher -drop -dir ./incoming -expire 30m</code></pre>
               <tr><td><code>-clipboard-ttl</code></td><td><code>0</code></td><td>Clear text and history after this duration since the last write (0 disables expiry)</td></tr>
               <tr><th colspan="3">HTTP timeouts</th></tr>
               <tr><td><code>-read-header-timeout</code></td><td><code>10s</code></td><td>Time allowed to read request headers</td></tr>
-              <tr><td><code>-read-timeout</code></td><td><code>0</code></td><td>Time allowed to read the entire request, including uploads (0 means unlimited)</td></tr>
-              <tr><td><code>-write-timeout</code></td><td><code>0</code></td><td>Time allowed to write the response, including downloads (0 means unlimited)</td></tr>
+              <tr><td><code>-read-timeout</code></td><td><code>30m</code></td><td>Time allowed to read the entire request, including uploads (0 means unlimited)</td></tr>
+              <tr><td><code>-write-timeout</code></td><td><code>30m</code></td><td>Time allowed to write the response, including downloads (0 means unlimited)</td></tr>
             </tbody>
           </table>
         </div>

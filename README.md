@@ -28,11 +28,12 @@
   <a href="https://wanetty.github.io/upgopher/">Visit the website</a>
 </p>
 
-## New in v1.23.0 · File actions and clipboard fixes
+## New in v1.23.1 · Security fixes
 
-Open the menu beside a file to rename, move, copy or share it. On a phone,
-the same actions open at the bottom of the screen. Clipboard edits stay with
-their original tab when you switch quickly or receive an update from another device.
+Deletion now requires POST and cannot target the shared root. Upgopher skips
+symbolic links below the shared root and applies the hidden-file policy to direct access.
+Copy raw links again after upgrading. Uploads remain unlimited in size by default.
+Read and write timeouts now default to 30 minutes.
 
 ```bash
 upgopher report.pdf -once -expire 10m
@@ -43,7 +44,7 @@ Open a file by name to preview supported text files or download other formats.
 Use **More actions** (⋯) beside an item or right-click its row to manage it.
 All interface assets work offline.
 
-[What's new](.github/release-notes/v1.23.0.md) · [All 23 flags](#command-line-options) · [Encrypted transfers](https://wanetty.github.io/upgopher/security.html#transfers)
+[What's new](.github/release-notes/v1.23.1.md) · [All 23 flags](#command-line-options) · [Encrypted transfers](https://wanetty.github.io/upgopher/security.html#transfers)
 
 ## Start sharing in three steps
 
@@ -125,7 +126,7 @@ upgopher -clipboard-history -clipboard-ttl 15m
 | --- | --- |
 | Homebrew | `brew install --cask wanetty/tap/upgopher` |
 | Scoop | `scoop bucket add wanetty https://github.com/wanetty/scoop-bucket` then `scoop install upgopher` |
-| Docker | `docker run --rm -p 9090:9090 -v "$PWD:/data" wanetty/upgopher:1.23.0` |
+| Docker | `docker run --rm -p 9090:9090 -v "$PWD:/data" wanetty/upgopher:1.23.1` |
 | Go | `go install github.com/wanetty/upgopher@latest` |
 | Binary | Download the archive for your OS from [GitHub Releases](https://github.com/wanetty/upgopher/releases/latest) and verify it with `checksums.txt` |
 
@@ -258,13 +259,24 @@ cannot be combined with `-dir` or `-drop`. Durations accept values such as
 | `-clipboard-history` | `off` | Keep the ten most recent previous text entries per tab |
 | `-clipboard-ttl` | `0` | Clear text and history after this duration since the last write (0 disables expiry) |
 
+### File access and resource limits
+
+Use `POST /delete/?path=...` to delete a file or subdirectory. GET requests cannot delete files.
+Copy raw links again after upgrading. They now use `/raw/?path=...` with a URL-escaped Base64 relative path.
+Symbolic links below the shared root are excluded. Keep the shared directory under trusted local control because path checks and filesystem operations are separate.
+
+Browser writes require the same origin. A proxy must preserve the public host and scheme.
+Uploads and file searches have no file size limit by default. Text previews remain limited to 1 MiB.
+Searches and ZIP generation share four concurrent slots.
+Additional requests receive HTTP 503 with a retry interval of five seconds.
+
 ### HTTP timeouts
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
 | `-read-header-timeout` | `10s` | Time allowed to read request headers |
-| `-read-timeout` | `0` | Time allowed to read the entire request, including uploads (0 means unlimited) |
-| `-write-timeout` | `0` | Time allowed to write the response, including downloads (0 means unlimited) |
+| `-read-timeout` | `30m` | Time allowed to read the entire request, including uploads (0 means unlimited) |
+| `-write-timeout` | `30m` | Time allowed to write the response, including downloads (0 means unlimited) |
 
 See also the [configuration reference](https://wanetty.github.io/upgopher/configuration.html).
 
