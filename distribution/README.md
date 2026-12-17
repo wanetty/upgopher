@@ -5,9 +5,12 @@ Upgopher publishes release metadata to two project-owned repositories:
 - `wanetty/homebrew-tap`
 - `wanetty/scoop-bucket`
 
-Create both as public repositories with a `main` branch before pushing the
-v1.20.0 tag. The release workflow writes generated files directly to that
-branch.
+The release workflow checks push access to both repositories before running
+GoReleaser. If access is unavailable, it warns and builds the GitHub draft
+without the two package publishers. After publishing, update the Homebrew
+cask and Scoop manifest with the new archive paths and verified SHA-256
+values from checksums.txt. Keep Scoop checkver and autoupdate metadata.
+Restore the scoped distribution token before the next automated release.
 
 ## Required GitHub Actions secrets
 
