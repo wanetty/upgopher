@@ -29,17 +29,35 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Select distribution targets
+        id: targets
+        env:
+          GH_TOKEN: ${{ secrets.DISTRIBUTION_GITHUB_TOKEN }}
+        run: |
+          set -eo pipefail
+          config="$RUNNER_TEMP/release.yml"
+          if [[ -n "$GH_TOKEN" ]] &&
+             gh api repos/wanetty/homebrew-tap --jq '.permissions.push' | grep -qx true &&
+             gh api repos/wanetty/scoop-bucket --jq '.permissions.push' | grep -qx true; then
+            cp .goreleaser.yml "$config"
+            echo "packages=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Homebrew and Scoop access unavailable. Update both manifests manually after publishing."
+            ruby -ryaml -e 'c = YAML.load_file(".goreleaser.yml"); %w[homebrew_casks scoops].each { |k| c.delete(k) }; puts YAML.dump(c)' > "$config"
+          fi
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean
+          args: release --clean --config ${{ runner.temp }}/release.yml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DISTRIBUTION_GITHUB_TOKEN: ${{ secrets.DISTRIBUTION_GITHUB_TOKEN }}
 
       - name: Checkout Scoop bucket
+        if: steps.targets.outputs.packages == 'true'
         uses: actions/checkout@v5
         with:
           repository: wanetty/scoop-bucket
@@ -47,9 +65,11 @@ jobs:
           path: scoop-bucket
 
       - name: Add Scoop update metadata
+        if: steps.targets.outputs.packages == 'true'
         run: go run ./scripts/enrich-scoop-manifest ./scoop-bucket/upgopher.json
 
       - name: Publish Scoop update metadata
+        if: steps.targets.outputs.packages == 'true'
         working-directory: scoop-bucket
         run: |
           if git diff --quiet -- upgopher.json; then

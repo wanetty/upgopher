@@ -3,6 +3,8 @@ services:
     image: ghcr.io/wanetty/upgopher:latest
     container_name: upgopher
     restart: unless-stopped
+    environment:
+      UPGOPHER_PUBLIC_ORIGIN: "${UPGOPHER_PUBLIC_ORIGIN:-}"
     ports:
       - "9090:9090"
     volumes:

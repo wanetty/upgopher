@@ -2,6 +2,7 @@ package server
 
 import (
 	"embed"
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 )
 
 type Options struct {
+	PublicOrigin             string
 	Encrypted, Drop, History bool
 	Single, Conflict         string
 	Once                     func()
@@ -40,6 +42,10 @@ func SetupRoutes(
 	logoFS *embed.FS,
 	opts Options,
 ) (func(), error) {
+	public, err := parsePublicOrigin(opts.PublicOrigin)
+	if err != nil {
+		return func() {}, err
+	}
 	mux := http.NewServeMux()
 	registerRoute := func(pattern string, h http.Handler) { mux.Handle(pattern, h) }
 	fileHandlers := handlers.NewFileHandlers(dir, quiet, disableHiddenFiles, readOnly, maxUploadSize, showHiddenFiles, customPaths, customPathsMutex)
@@ -97,7 +103,7 @@ func SetupRoutes(
 		root = manager.Guard(statics.TransferPage)
 		cleanup = manager.Close
 	}
-	registerRouteOnDefault("/", protectWrites(root), user, pass)
+	registerRouteOnDefault("/", protectWrites(root, public), user, pass)
 	done := make(chan struct{})
 	go func() {
 		tick := time.NewTicker(time.Second)
@@ -133,7 +139,7 @@ func convertToHandlerFunc(h http.Handler) http.HandlerFunc {
 }
 
 // Browser writes must come from this origin. CLI clients can omit browser headers.
-func protectWrites(next http.Handler) http.Handler {
+func protectWrites(next http.Handler, public *url.URL) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			site := r.Header.Get("Sec-Fetch-Site")
@@ -141,7 +147,7 @@ func protectWrites(next http.Handler) http.Handler {
 			if origin == "" {
 				origin = r.Referer()
 			}
-			if (site != "" && site != "same-origin" && site != "none") || (origin != "" && !sameOrigin(r, origin)) {
+			if (site != "" && site != "same-origin" && site != "none") || (origin != "" && !sameOrigin(r, origin, public)) {
 				http.Error(w, "Cross-origin request denied", http.StatusForbidden)
 				return
 			}
@@ -149,13 +155,35 @@ func protectWrites(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
-func sameOrigin(r *http.Request, source string) bool {
-	u, err := url.Parse(source)
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
+
+func parsePublicOrigin(value string) (*url.URL, error) {
+	if value == "" {
+		return nil, nil
 	}
-	return err == nil && u.Scheme == scheme && strings.EqualFold(u.Host, r.Host)
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || strings.ContainsAny(value, "?#") || strings.HasSuffix(u.Host, ":") {
+		return nil, errors.New("UPGOPHER_PUBLIC_ORIGIN must be an HTTP or HTTPS origin without a path, credentials, query or fragment")
+	}
+	return u, nil
+}
+
+func sameOrigin(r *http.Request, source string, public *url.URL) bool {
+	u, err := url.Parse(source)
+	if err != nil || u.User != nil || u.Hostname() == "" {
+		return false
+	}
+	if public != nil {
+		return u.Scheme == public.Scheme && strings.EqualFold(u.Host, public.Host)
+	}
+	if !strings.EqualFold(u.Host, r.Host) {
+		return false
+	}
+	if r.TLS != nil {
+		return u.Scheme == "https"
+	}
+	// A browser can attest to the public scheme across a TLS terminator.
+	// Forwarded headers alone do not identify a trusted proxy.
+	return u.Scheme == "http" || (u.Scheme == "https" && r.Header.Get("Sec-Fetch-Site") == "same-origin")
 }
 
 // Share a single concurrency budget across archive creation and file searches.
