@@ -68,6 +68,8 @@ upgopher -drop -dir ./incoming -expire 30m</code></pre>
         <h3>Custom certificate</h3>
         <pre><code>upgopher -ssl -cert /path/to/cert.pem -key /path/to/key.pem</code></pre>
         <p>Provide both certificate and private key. For public deployments, a reverse proxy that manages trusted certificates is usually easier to operate.</p>
+        <h3 id="proxy">HTTPS reverse proxies</h3>
+        <p>Preserve the public Host, port and browser Sec-Fetch-Site header. If Host is rewritten or Fetch Metadata is missing, set <code>UPGOPHER_PUBLIC_ORIGIN=https://share.example.com</code> in the server environment or Compose .env file and restart. Include any non-default port. Only this origin will be accepted for browser writes with an Origin or Referer header.</p>
 
         <h2 id="limits">Limits and timeouts</h2>
         <pre><code>upgopher \

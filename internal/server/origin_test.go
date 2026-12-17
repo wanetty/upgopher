@@ -7,7 +7,7 @@ import (
 )
 
 func TestWriteOrigins(t *testing.T) {
-	handler := protectWrites(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
+	handler := protectWrites(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }), nil)
 	for _, tc := range []struct {
 		header, value string
 		want          int
@@ -43,6 +43,47 @@ func TestWorkLimit(t *testing.T) {
 		}
 		if want == 503 {
 			<-slots
+		}
+	}
+}
+
+func TestProxyWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name, host, source, site, public string
+		want                             int
+	}{
+		{"TLS termination", "share.example", "https://share.example", "same-origin", "", 204},
+		{"direct HTTP", "share.example", "http://share.example", "", "", 204},
+		{"different port", "share.example", "https://share.example:8443", "same-origin", "", 403},
+		{"different host", "share.example", "https://other.example", "same-origin", "", 403},
+		{"forwarded header alone", "share.example", "https://share.example", "", "", 403},
+		{"rewritten host", "backend:9090", "https://share.example:8443", "", "https://share.example:8443", 204},
+		{"public origin enforced", "backend:9090", "http://backend:9090", "", "https://share.example", 403},
+		{"cross site", "share.example", "https://share.example", "cross-site", "https://share.example", 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "http://"+tc.host+"/", nil)
+			r.Header.Set("Origin", tc.source)
+			r.Header.Set("X-Forwarded-Proto", "https")
+			r.Header.Set("Sec-Fetch-Site", tc.site)
+			w := httptest.NewRecorder()
+			next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+			public, err := parsePublicOrigin(tc.public)
+			if err != nil {
+				t.Fatal(err)
+			}
+			protectWrites(next, public).ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Errorf("got %d, want %d", w.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestInvalidPublicOrigin(t *testing.T) {
+	for _, value := range []string{"example.org", "https://", "ftp://example.org", "https://example.org/path", "https://user@example.org", "https://example.org?x", "https://example.org#x"} {
+		if _, err := parsePublicOrigin(value); err == nil {
+			t.Errorf("accepted %q", value)
 		}
 	}
 }

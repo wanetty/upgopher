@@ -36,7 +36,7 @@ var favicon embed.FS
 var logo embed.FS
 
 var quiet bool = false
-var version = "1.23.1"
+var version = "1.23.2"
 var showHiddenFiles bool = false
 var disableHiddenFiles bool = false
 var readOnly bool = false
@@ -215,7 +215,7 @@ func main() {
 		&customPathsMutex,
 		&favicon,
 		&logo,
-		server.Options{Encrypted: *encryptTransfers, Drop: *drop, Single: single, Once: stopOnce, URLs: urls, Conflict: *conflict, History: *history, TTL: *ttl},
+		server.Options{PublicOrigin: os.Getenv("UPGOPHER_PUBLIC_ORIGIN"), Encrypted: *encryptTransfers, Drop: *drop, Single: single, Once: stopOnce, URLs: urls, Conflict: *conflict, History: *history, TTL: *ttl},
 	)
 	if err != nil {
 		log.Fatalf("Failed to initialize server: %v", err)

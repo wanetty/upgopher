@@ -28,7 +28,9 @@
   <a href="https://wanetty.github.io/upgopher/">Visit the website</a>
 </p>
 
-## New in v1.23.1 · Security fixes
+## New in v1.23.2 · HTTPS proxy uploads and security fixes
+
+Uploads now work behind TLS-terminating proxies that preserve Host and browser Fetch Metadata.
 
 Deletion now requires POST and cannot target the shared root. Upgopher skips
 symbolic links below the shared root and applies the hidden-file policy to direct access.
@@ -44,7 +46,7 @@ Open a file by name to preview supported text files or download other formats.
 Use **More actions** (⋯) beside an item or right-click its row to manage it.
 All interface assets work offline.
 
-[What's new](.github/release-notes/v1.23.1.md) · [All 23 flags](#command-line-options) · [Encrypted transfers](https://wanetty.github.io/upgopher/security.html#transfers)
+[What's new](.github/release-notes/v1.23.2.md) · [All 23 flags](#command-line-options) · [Encrypted transfers](https://wanetty.github.io/upgopher/security.html#transfers)
 
 ## Start sharing in three steps
 
@@ -126,7 +128,7 @@ upgopher -clipboard-history -clipboard-ttl 15m
 | --- | --- |
 | Homebrew | `brew install --cask wanetty/tap/upgopher` |
 | Scoop | `scoop bucket add wanetty https://github.com/wanetty/scoop-bucket` then `scoop install upgopher` |
-| Docker | `docker run --rm -p 9090:9090 -v "$PWD:/data" wanetty/upgopher:1.23.1` |
+| Docker | `docker run --rm -p 9090:9090 -v "$PWD:/data" wanetty/upgopher:1.23.2` |
 | Go | `go install github.com/wanetty/upgopher@latest` |
 | Binary | Download the archive for your OS from [GitHub Releases](https://github.com/wanetty/upgopher/releases/latest) and verify it with `checksums.txt` |
 
@@ -265,7 +267,13 @@ Use `POST /delete/?path=...` to delete a file or subdirectory. GET requests cann
 Copy raw links again after upgrading. They now use `/raw/?path=...` with a URL-escaped Base64 relative path.
 Symbolic links below the shared root are excluded. Keep the shared directory under trusted local control because path checks and filesystem operations are separate.
 
-Browser writes require the same origin. A proxy must preserve the public host and scheme.
+For HTTPS reverse proxies, preserve the public Host (including any non-default port)
+and the browser's Sec-Fetch-Site header. If the proxy rewrites Host or the browser
+omits Fetch Metadata, set `UPGOPHER_PUBLIC_ORIGIN=https://share.example.com`
+in the server environment or Compose .env file and restart. This replaces the
+automatic origin check for all browser writes. Use one origin without a path.
+Forwarded headers alone are not trusted.
+
 Uploads and file searches have no file size limit by default. Text previews remain limited to 1 MiB.
 Searches and ZIP generation share four concurrent slots.
 Additional requests receive HTTP 503 with a retry interval of five seconds.
